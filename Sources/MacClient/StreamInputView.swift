@@ -45,6 +45,7 @@ final class StreamInputView: NSView {
     }
     private var rightDown = false
     private var middleDown = false
+    private var sideDown = Set<AuxiliaryMouseButton>()
     /// A scroll gesture under way (began sent, ended not), and its momentum.
     private var scrollState = ScrollState()
     private var keyMonitor: Any?
@@ -119,6 +120,9 @@ final class StreamInputView: NSView {
             middleDown = false
             windowLog("buttons: the middle button came up in another window; sent")
             send(.middleUp, p)
+        case .otherMouseUp:
+            guard let side = Self.sideButton(event), sideDown.remove(side) != nil else { return }
+            send(side.up, p)
         default:
             break
         }
@@ -131,6 +135,7 @@ final class StreamInputView: NSView {
         if leftDown, pressed & 1 == 0 { leftDown = false; windowLog("buttons: left up never came; sent"); send(.leftUp, .zero) }
         if rightDown, pressed & 2 == 0 { rightDown = false; windowLog("buttons: right up never came; sent"); send(.rightUp, .zero) }
         if middleDown, pressed & 4 == 0 { middleDown = false; windowLog("buttons: middle up never came; sent"); send(.middleUp, .zero) }
+        for side in sideDown where pressed & (1 << side.rawValue) == 0 { sideDown.remove(side); windowLog("buttons: a side button's up never came; sent"); send(side.up, .zero) }
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -284,7 +289,7 @@ final class StreamInputView: NSView {
         send(.move, p)
     }
     override func otherMouseDragged(with event: NSEvent) {
-        guard middleDown, let p = fraction(event, clamped: true) else { return }
+        guard middleDown || !sideDown.isEmpty, let p = fraction(event, clamped: true) else { return }
         send(.move, p)
     }
 
@@ -342,15 +347,28 @@ final class StreamInputView: NSView {
     }
 
     /// The middle button (button 2), only to a Mac that takes it (`WindowList.middleButton`): an
-    /// older host could not decode the event. Other buttons (back, forward) have no place on the wire.
+    /// older host could not decode the event. The two side buttons go to one that says `sideButtons`.
     override func otherMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if let side = Self.sideButton(event) {
+            guard client.hostSideButtons, let p = fraction(event, clamped: false), sideDown.insert(side).inserted else { return }
+            send(.move, p)
+            send(side.down, p)
+            return
+        }
         guard event.buttonNumber == 2, client.hostMiddleButton, let p = fraction(event, clamped: false) else { return }
         middleDown = true
         send(.move, p)
         send(.middleDown, p)
     }
+    private static func sideButton(_ event: NSEvent) -> AuxiliaryMouseButton? {
+        AuxiliaryMouseButton(rawValue: event.buttonNumber).flatMap { $0 == .middle ? nil : $0 }
+    }
     override func otherMouseUp(with event: NSEvent) {
+        if let side = Self.sideButton(event) {
+            if sideDown.remove(side) != nil { send(side.up, fraction(event, clamped: true) ?? .zero) }
+            return
+        }
         guard event.buttonNumber == 2, middleDown else { return }
         middleDown = false
         send(.middleUp, fraction(event, clamped: true) ?? .zero)
@@ -466,6 +484,8 @@ final class StreamInputView: NSView {
         if leftDown { leftDown = false; client.sendInput(.pointer(.leftUp, x: 0.5, y: 0.5)) }
         if rightDown { rightDown = false; client.sendInput(.pointer(.rightUp, x: 0.5, y: 0.5)) }
         if middleDown { middleDown = false; client.sendInput(.pointer(.middleUp, x: 0.5, y: 0.5)) }
+        for side in sideDown { client.sendInput(.pointer(side.up, x: 0.5, y: 0.5)) }
+        sideDown.removeAll()
     }
 
     deinit {

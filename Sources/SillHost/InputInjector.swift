@@ -59,6 +59,7 @@ final class InputInjector {
     private var lastMoveArrival: CFTimeInterval = 0   // jitter probe, see apply()
     private var left = ButtonState()
     private var right = ButtonState()
+    private var auxiliary: [AuxiliaryMouseButton: ButtonState] = [:]
     /// An Apple Pencil's left button, apart from kind 8's: as with Sidecar's Pencil, its down goes
     /// whoever else holds the button, and its stroke drags until its own up (PenTablet).
     private var penButton = ButtonState()
@@ -226,6 +227,9 @@ final class InputInjector {
         case .rightMouseDown: what = "right mouse down"
         case .rightMouseUp: what = "right mouse up"
         case .rightMouseDragged: what = "right mouse drag"
+        case .otherMouseDown: what = "auxiliary mouse down"
+        case .otherMouseUp: what = "auxiliary mouse up"
+        case .otherMouseDragged: what = "auxiliary mouse drag"
         case .scrollWheel: what = Self.scrollTestText(event)
         case Self.gestureEventType:
             // A pinch or a turn (`postGesture`): its value, its phase (1 began, 2 changed, 4 ended) and where.
@@ -384,6 +388,7 @@ final class InputInjector {
                          time: Double? = nil) {
         let type: CGEventType
         let button: CGMouseButton
+        var extra: AuxiliaryMouseButton?
         var clicks: Int64 = 1
 
         switch action {
@@ -400,7 +405,14 @@ final class InputInjector {
             // text selection and window dragging.
             if left.isDown { type = .leftMouseDragged; button = .left; clicks = left.clicks }
             else if right.isDown { type = .rightMouseDragged; button = .right; clicks = right.clicks }
-            else { type = .mouseMoved; button = .left }
+            else if !auxiliary.isEmpty, let held = AuxiliaryMouseButton.allCases.first(where: {
+                auxiliary[$0]?.isDown == true && auxiliary[$0]?.owner == device
+            }) {
+                extra = held
+                type = .otherMouseDragged
+                button = .center
+                clicks = auxiliary[held]?.clicks ?? 1
+            } else { type = .mouseMoved; button = .left }
         case .leftDown:
             beginClick(&left, at: location, by: device)
             type = .leftMouseDown; button = .left; clicks = left.clicks
@@ -413,12 +425,31 @@ final class InputInjector {
         case .rightUp:
             right.isDown = false; right.owner = nil
             type = .rightMouseUp; button = .right; clicks = right.clicks
-        case .middleDown, .middleUp: return   // this host does not say middleButton yet, so none is sent
+        default:
+            guard let key = action.auxiliary else { return }
+            var state = auxiliary[key] ?? ButtonState()
+            if action.isPress {
+                guard !state.isDown else { return }
+                beginClick(&state, at: location, by: device)
+                type = .otherMouseDown
+            } else {
+                guard state.isDown, device == nil || state.owner == device else { return }
+                state.isDown = false
+                state.owner = nil
+                type = .otherMouseUp
+            }
+            auxiliary[key] = state
+            extra = key
+            button = .center
+            clicks = state.clicks
         }
 
         guard let event = CGEvent(mouseEventSource: source, mouseType: type,
                                   mouseCursorPosition: location, mouseButton: button) else { LostInputs.count(.noEvent, from: device); return }
         event.flags = effectiveMouseFlags()
+        // CGMouseButton names only the first three buttons. Quartz carries the
+        // actual auxiliary number on every down, drag and up.
+        if let extra { event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(extra.rawValue)) }
         if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: clicks) }
         // The travel of a move or a drag, in the two fields a mouse's motion fills beside its place: an event made at
         // a position says 0, 0, which a hover or a drag that goes by the motion takes for none (issue #481).
@@ -519,7 +550,10 @@ final class InputInjector {
     /// input has nowhere to land (DroppedInput, StreamCoordinator): its down was posted, its up has
     /// not been.
     func isUpOfSomethingDown(_ event: InputEvent) -> Bool {
-        DroppedInput.stillGoes(event, keyDown: keys.isDown, leftDown: left.isDown, rightDown: right.isDown)
+        if case .pointer(let action, _, _) = event, let key = action.auxiliary {
+            return !action.isPress && auxiliary[key]?.isDown == true
+        }
+        return DroppedInput.stillGoes(event, keyDown: keys.isDown, leftDown: left.isDown, rightDown: right.isDown)
     }
 
     /// Whether this input of `device`, a device the Mac no longer serves (its pairing removed, Remote
@@ -527,7 +561,10 @@ final class InputInjector {
     /// button it pressed and the Mac still has down: the only input of it that still goes
     /// (RevokedInput, StreamCoordinator), a button's where the pointer is (`.null`).
     func releasesWhatItHolds(_ event: InputEvent, from device: KeyStrokes.Device) -> Bool {
-        RevokedInput.stillGoes(event, from: device, keyOwner: { keys.down[$0] },
+        if case .pointer(let action, _, _) = event, let key = action.auxiliary {
+            return !action.isPress && auxiliary[key]?.owner == device
+        }
+        return RevokedInput.stillGoes(event, from: device, keyOwner: { keys.down[$0] },
                                leftOwner: left.isDown ? left.owner : nil, rightOwner: right.isDown ? right.owner : nil)
     }
 
@@ -906,6 +943,11 @@ final class InputInjector {
     func releaseKeys(of device: KeyStrokes.Device, revoked: Bool = false) {
         post(keys.release(device), letGo: true)
         perform(penTablet.deviceLeft(device), in: .null)   // its pen's button up, the pen out of range
+        // A disconnected viewer cannot finish its auxiliary drag. Release
+        // only its own buttons, even on a transport change.
+        for key in AuxiliaryMouseButton.allCases where auxiliary[key]?.owner == device {
+            pointer(key.up, at: pointerNow(), from: device)
+        }
         for action in RevokedInput.buttonsLetGo(by: device, revoked: revoked, leftOwner: left.isDown ? left.owner : nil,
                                                 rightOwner: right.isDown ? right.owner : nil) {
             pointer(action, at: pointerNow())
@@ -923,6 +965,9 @@ final class InputInjector {
         perform(penTablet.releaseAll(), in: .null)
         if left.isDown { pointer(.leftUp, at: pointerNow()) }
         if right.isDown { pointer(.rightUp, at: pointerNow()) }
+        for key in AuxiliaryMouseButton.allCases where auxiliary[key]?.isDown == true {
+            pointer(key.up, at: pointerNow())
+        }
     }
 
     /// Shift, control, option and command: the modifiers that change a click or a scroll.

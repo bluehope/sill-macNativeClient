@@ -201,7 +201,7 @@ struct TextFocusClicks<Device: Hashable> {
             return from
         case .move:
             return nil
-        case .rightDown, .rightUp, .middleDown, .middleUp:
+        default: // A non-primary button cannot complete a text click.
             down[device] = nil
             return nil
         }

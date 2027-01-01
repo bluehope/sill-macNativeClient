@@ -172,6 +172,8 @@ public struct WindowList: Codable {
     /// True: this host takes the middle button (PointerAction.middleDown and .middleUp). Nil from every
     /// host before 2026-10-12, to which a device sends neither: its kind 8 would not decode there.
     public var middleButton: Bool?
+    /// The host takes a mouse's two side buttons (`AuxiliaryMouseButton`, in kind 8). Nil from every host before it.
+    public var sideButtons: Bool?
     /// How many windows this host streams besides the one picked (kinds 29–31, SideStreams.swift); nil
     /// from every host before 2026-10-12, to which a device sends no kind 29.
     public var sideStreams: Int?

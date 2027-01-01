@@ -458,6 +458,15 @@ let goesOn = { (e: InputEvent) in W.Passed(event: e, waking: false) }
 let heldPress = { (x: Double, y: Double) in W.Passed(event: .pointer(.move, x: x, y: y), waking: true) }
 let heldRelease = W.Passed(event: nil, waking: false)
 
+for button in AuxiliaryMouseButton.allCases {
+    var wake = W(testHost: false)
+    let down = InputEvent.pointer(button.down, x: 0.25, y: 0.75)
+    let up = InputEvent.pointer(button.up, x: 0.25, y: 0.75)
+    eq(wake.pass(down, from: devA, at: 0, asleep: { true }), heldPress(0.25, 0.75), "wake with auxiliary button")
+    eq(wake.pass(upR, from: devA, at: 0.1, asleep: { false }), goesOn(upR), "keep right button independent")
+    eq(wake.pass(up, from: devA, at: 0.2, asleep: { false }), heldRelease, "consume matching auxiliary up")
+}
+
 eq(W.wakeGrace, 5, "presses held back for 5 s from the first while the display keeps reading asleep")
 do {
     var w = W(testHost: false)

@@ -698,6 +698,7 @@ field	WindowList.pqIdentity	Int?	claimed	#666 pqc-identity	skipped
 field	WindowList.protocol	Int?	0.3.0	main	floor
 field	WindowList.rebuildDesk	Bool?	claimed	#66 mac-client	skipped
 field	WindowList.recordings	Int?	0.7.0	main	skipped
+field	WindowList.sideButtons	Bool?	claimed	mac-client-side-buttons	skipped
 field	WindowList.sideStreams	Int?	claimed	#66 mac-client	skipped
 field	WindowList.specialKeys	Int?	main	main	skipped
 field	WindowList.stats	Int?	main	main	skipped
@@ -730,6 +731,10 @@ case	PointerAction.leftDown		0.3.0	main	floor
 case	PointerAction.leftUp		0.3.0	main	floor
 case	PointerAction.middleDown		claimed	#66 mac-client	gated: list.middleButton
 case	PointerAction.middleUp		claimed	#66 mac-client	gated: list.middleButton
+case	PointerAction.button3Down		claimed	mac-client-side-buttons	gated: list.sideButtons
+case	PointerAction.button3Up		claimed	mac-client-side-buttons	gated: list.sideButtons
+case	PointerAction.button4Down		claimed	mac-client-side-buttons	gated: list.sideButtons
+case	PointerAction.button4Up		claimed	mac-client-side-buttons	gated: list.sideButtons
 case	PointerAction.move		0.3.0	main	floor
 case	PointerAction.rightDown		0.3.0	main	floor
 case	PointerAction.rightUp		0.3.0	main	floor

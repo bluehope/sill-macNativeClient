@@ -4,8 +4,8 @@ Ashleigh Hopkins wrote Sill Viewer, a Mac that shows and controls another Mac, i
 docs/mac-client-plan.md). Main has moved on by almost 4,000 commits. This branch keeps her commits, merges main,
 and gets the client to run against the host as it is now, before anything else comes back.
 
-**Works:** pairing with a code over TLS, a pinned reconnect after the host restarts, the Desktop's picture, keys and a
-mouse's two buttons. `Tests/MacClientTests` does all of it against a synthetic host on loopback.
+**Works:** pairing with a code over TLS, a pinned reconnect after the host restarts, the Desktop's picture, keys, and a
+mouse's buttons, the middle and side ones too. `Tests/MacClientTests` does all of it against a synthetic host on loopback.
 
 **Off until the host has it again:** several live windows at once (kinds 29 to 31), Dock menus, live drags, files
 dropped on a window, badges, the sound, and choosing a display by its ID. The client asks for each only when a host
@@ -13,7 +13,7 @@ says it takes it.
 
 **What changed to get here**
 
-- The host and the iOS app are main's.
+- The host and the iOS app are main's. The host gained the middle and side buttons.
 - The client compiled 25 of the iOS app's files through symlinks, `StreamClient` above all. That file has since grown
   around the iPhone and iPad: linked as it is, the Mac target lacks 77 of the types it names (the camera, controllers,
   Pencil, Picture in Picture). So the client has session code of its own, about 850 lines: `SessionLink` (one

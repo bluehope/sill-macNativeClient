@@ -341,6 +341,7 @@ package enum RevokedInput {
     /// key's up, or a button's, which may let go of something the device holds. Its downs, moves,
     /// scrolls, scroll gestures and text, and every other message it sends, go no further.
     package static func mayLetGo(_ event: InputEvent) -> Bool {
+        if case .pointer(let action, _, _) = event, action.auxiliary != nil { return !action.isPress }
         switch event {
         case .key(_, false, _), .pointer(.leftUp, _, _), .pointer(.rightUp, _, _): return true
         default: return false

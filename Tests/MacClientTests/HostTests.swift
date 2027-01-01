@@ -85,7 +85,7 @@ final class HostTests: XCTestCase {
         XCTAssertTrue(done(), what)
     }
 
-    /// Shows the Desktop, waits for pictures and presses the space bar.
+    /// Shows the Desktop, waits for pictures, presses the space bar and a mouse's five buttons.
     private func use(_ client: StreamClient, _ host: Host) {
         let lock = NSLock()
         var frames = 0, keys = 0
@@ -100,6 +100,12 @@ final class HostTests: XCTestCase {
         client.sendInput(.key(hidUsage: 0x2c, down: true, modifiers: 0))
         client.sendInput(.key(hidUsage: 0x2c, down: false, modifiers: 0))
         wait("the key") { host.output.contains("key 49 down") && host.output.contains("key 49 up") }
+        XCTAssertTrue(client.hostMiddleButton && client.hostSideButtons)
+        for button in AuxiliaryMouseButton.allCases {
+            client.sendInput(.pointer(button.down, x: 0.5, y: 0.5))
+            client.sendInput(.pointer(button.up, x: 0.5, y: 0.5))
+        }
+        wait("the middle and side buttons") { host.output.components(separatedBy: "auxiliary mouse up").count == 4 }
         print("viewer test: \(frames) frames")
     }
 

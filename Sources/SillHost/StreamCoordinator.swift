@@ -5684,7 +5684,7 @@ package final class StreamCoordinator {
         // uncovering (regular path). Clicks, keys and text need the app active and the window key.
         let needsFocus: Bool
         switch event {
-        case .pointer(let action, _, _): guard action == .leftDown || action == .rightDown else { return }; needsFocus = true
+        case .pointer(let action, _, _): guard action.isPress else { return }; needsFocus = true
         case .scroll: needsFocus = false
         case .scrollGesture(let phase, _, _, _): guard phase == .began else { return }; needsFocus = false
         case .magnify(let phase, _, _, _), .rotate(let phase, _, _, _): guard phase == .began else { return }; needsFocus = false
@@ -5812,7 +5812,7 @@ package final class StreamCoordinator {
     /// against the one being streamed. The quickest way to see a mapping or ordering problem.
     private var lastClickLog: CFAbsoluteTime = 0
     private func logClick(_ event: InputEvent, in rect: CGRect) {
-        guard case .pointer(let action, let x, let y) = event, action == .leftDown || action == .rightDown,
+        guard case .pointer(let action, let x, let y) = event, action.isPress,
               case .window(let id) = active else { return }
         let now = CFAbsoluteTimeGetCurrent()
         guard now - lastClickLog > 1 else { return }
@@ -6774,7 +6774,7 @@ package final class StreamCoordinator {
     private func desktopInputMayActivate(_ event: InputEvent) {
         guard active == .desktop, menus.hasSubscribers, !menuFrontCheckPending else { return }
         switch event {
-        case .pointer(let action, _, _): guard action == .leftDown || action == .rightDown else { return }
+        case .pointer(let action, _, _): guard action.isPress else { return }
         case .key(_, let down, _): guard down else { return }
         case .combination: break
         default: return
@@ -10092,11 +10092,8 @@ package final class StreamCoordinator {
     static func gestureInput(_ event: InputEvent) -> GestureChords.Input {
         switch event {
         case .pointer(let action, _, _):
-            switch action {
-            case .move: return .pointerMove
-            case .leftDown, .rightDown, .middleDown: return .buttonDown
-            case .leftUp, .rightUp, .middleUp: return .buttonUp
-            }
+            if action == .move { return .pointerMove }
+            return action.isPress ? .buttonDown : .buttonUp
         case .scroll, .scrollGesture, .magnify, .rotate: return .scroll
         case .key(_, let down, _): return down ? .keyDown : .keyUp
         case .text: return .text
@@ -10193,6 +10190,9 @@ package final class StreamCoordinator {
         list.desktopStart = DesktopDisplays.startGeneration
         // And takes the Virtual Desktop by its name (showVirtualDesktop).
         list.desktopByName = DesktopDisplays.byNameGeneration
+        // And takes a mouse's middle and side buttons (AuxiliaryMouseButton).
+        list.middleButton = true
+        list.sideButtons = true
         // This host answers kind 56 (DictatedBreaks.swift, LineBreakField), so a device's dictation may correct
         // words across a dictated line break in a chat box.
         // Also a checked correction from its own keyboard, and a word picked there (CaretCheck).

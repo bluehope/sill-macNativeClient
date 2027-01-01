@@ -63,6 +63,7 @@ package struct PointerTravel: Sendable {
     /// and 0, as a mouse's do.
     package static func carries(_ type: CGEventType) -> Bool {
         switch type {
+        case .otherMouseDragged: return true
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged: return true
         default: return false
         }

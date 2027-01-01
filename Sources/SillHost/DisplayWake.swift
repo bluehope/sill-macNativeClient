@@ -25,7 +25,7 @@ import StreamProtocol
 /// - Never a bare pointer move within `recentre` after the host's own stream restart or new frame
 ///   size (`streamChanged`): the device moves its own pointer to the new frame's middle by itself
 ///   (StreamClient.pointerFrameChanged), with nobody at it.
-/// - A left or right press on a display that reads asleep is held back (`pass`, PR #228), and so is
+/// - A mouse press on a display that reads asleep is held back (`pass`, PR #228), and so is
 ///   its release: the pointer moves there instead, and the press declares at once whatever the
 ///   interval (`Event.wakingPress`). A tap on a black picture then clicks nothing out of sight; it
 ///   only wakes the display, as the PR has a click on a sleeping display at the Mac do. An Apple
@@ -191,9 +191,9 @@ struct DisplayWake {
     /// between presses starts afresh (the display may have woken and slept again since).
     static let wakeGrace: TimeInterval = 5
 
-    /// A device's button: the mouse's left and right, and its Apple Pencil's tip (kind 45), a button of
+    /// A device's button: the mouse's primary, secondary and auxiliary buttons, and its Apple Pencil's tip (kind 45), a button of
     /// its own on the Mac (PenTablet: its down goes whoever holds the left button, its up is its own).
-    enum Button: Hashable { case left, right, pen }
+    enum Button: Hashable { case left, right, pen, auxiliary(AuxiliaryMouseButton) }
 
     /// What `pass` makes of an input event.
     struct Passed: Equatable {
@@ -209,7 +209,7 @@ struct DisplayWake {
     /// past `wakeGrace` gone on); nil once a press read it awake.
     private(set) var asleepPresses: (first: TimeInterval, last: TimeInterval)?
 
-    /// A device's input event on its way to the Mac. A left or right press on a display that reads
+    /// A device's input event on its way to the Mac. A mouse press on a display that reads
     /// asleep (`asleep`, asked only for a press: the display the press lands on) is held back: the
     /// pointer moves there instead and the press wakes the display (`waking`), so nothing is clicked
     /// where nobody can see. Its release is held
@@ -223,8 +223,10 @@ struct DisplayWake {
     mutating func pass(_ event: InputEvent, from device: ObjectIdentifier, at now: TimeInterval,
                        asleep: () -> Bool) -> Passed {
         guard case .pointer(let action, let x, let y) = event, action != .move else { return Passed(event: event, waking: false) }
-        let button: Button = action == .leftDown || action == .leftUp ? .left : .right
-        switch hold(button, pressed: action == .leftDown || action == .rightDown, by: device, at: now, asleep: asleep) {
+        let button: Button
+        if let extra = action.auxiliary { button = .auxiliary(extra) }
+        else { button = action == .leftDown || action == .leftUp ? .left : .right }
+        switch hold(button, pressed: action.isPress, by: device, at: now, asleep: asleep) {
         case .goes: return Passed(event: event, waking: false)
         case .release: return Passed(event: nil, waking: false)
         case .press: return Passed(event: .pointer(.move, x: x, y: y), waking: true)

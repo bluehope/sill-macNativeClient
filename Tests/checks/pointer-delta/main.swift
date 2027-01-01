@@ -70,8 +70,8 @@ do {
 
 // MARK: Which events carry one
 
-for type in [CGEventType.mouseMoved, .leftMouseDragged, .rightMouseDragged] { check(PointerTravel.carries(type), "\(type.rawValue) carries its travel") }
-for type in [CGEventType.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .scrollWheel, .keyDown, .flagsChanged, .tabletProximity] {
+for type in [CGEventType.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged] { check(PointerTravel.carries(type), "\(type.rawValue) carries its travel") }
+for type in [CGEventType.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel, .keyDown, .flagsChanged, .tabletProximity] {
     check(!PointerTravel.carries(type), "\(type.rawValue) carries none, as a mouse's button says 0, 0")
 }
 
