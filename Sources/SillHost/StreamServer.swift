@@ -110,7 +110,11 @@ final class StreamServer {
         var awaitingFirstKeyframe = true
         /// Remote clients: a frame was dropped for it and a keyframe should be asked for, when
         /// `remoteKeyframeDue` (at most every 2 s across all remote clients, later beside a home one).
-        var keyframeWanted = false
+        var keyframeWanted = false {
+            didSet { if !keyframeWanted { drainRecovery = nil } }
+        }
+        var drainRecovery: DrainRecovery?
+        var finalKeyRetry = FinalKeyRetry()
         /// It asks for fewer frames than the stream has (DevicePace); nil: every frame. And the frame left out for it last, with how many were by then:
         /// it goes out after all when nothing newer comes.
         var pace: DevicePace?
@@ -2018,6 +2022,8 @@ final class StreamServer {
             for client in clients.values {
                 client.needsKeyframe = true
                 client.awaitingFirstKeyframe = true
+                client.drainRecovery = nil
+                client.finalKeyRetry.end()
                 client.kept = nil
                 client.catalog.pictureDue(now: ProcessInfo.processInfo.systemUptime)
             }
@@ -2608,6 +2614,7 @@ final class StreamServer {
     /// starts with a keyframe asked for at once, as when a device joins (at most one a second for each).
     private func pictureTaken(by client: Client) {
         updatePictureRests()
+        client.finalKeyRetry.end()
         client.keyframeWanted = false
         client.needsKeyframe = true
         client.awaitingFirstKeyframe = !client.takes.takesPicture
@@ -3119,9 +3126,15 @@ final class StreamServer {
                 Stats.shared.bump("net.waitKey")
                 client.withheldThisSecond += 1
                 client.keyframeWanted = true
+                if client.finalKeyRetry.take(), clients.count == 1, lastParameterSets != nil {
+                    client.drainRecovery = DrainRecovery()
+                    checkDrain(client)
+                }
                 return false
             }
+            client.finalKeyRetry.end()
             send(ps, to: client)
+            client.drainRecovery = nil
             client.needsKeyframe = false
             client.awaitingFirstKeyframe = false
         } else {
@@ -3136,6 +3149,15 @@ final class StreamServer {
                 client.withheldThisSecond += 1
                 client.needsKeyframe = true
                 client.keyframeWanted = true
+                if recoverAtDrain && clients.count == 1 {
+                    client.drainRecovery = DrainRecovery()
+                    if recoverFinalKey {
+                        client.finalKeyRetry.begin()
+                        // No further repaint or send completion is guaranteed.
+                        // The encoder can re-encode the retained final picture.
+                        checkDrain(client)
+                    }
+                }
                 return false
             }
         }
@@ -3163,6 +3185,34 @@ final class StreamServer {
     private var homeKeyframeRequests = HomePacing.Requests()
     /// When a keyframe was last asked for on behalf of a remote client.
     private var lastRemoteKeyframeRequest: TimeInterval = 0
+
+    private let recoverFinalKey = ProcessInfo.processInfo.environment["SILL_FINAL_KEY"] == "1"
+    private let recoverAtDrain = ProcessInfo.processInfo.environment["SILL_FAST_DRAIN"] == "1"
+
+    /// Only a real loss on a solo remote stream may bypass the ordinary
+    /// spacing. Keep the existing sweep as fallback for quiet pictures.
+    private func checkDrain(_ client: Client) {
+        guard let ticket = client.drainRecovery, client.route.isRemote,
+              client.needsKeyframe, client.keyframeWanted, !client.awaitingFirstKeyframe,
+              !client.sendFailed, !client.evicted, client.takes.takesPicture,
+              !client.imageBusy, !client.testHolds, client.connection.state == .ready,
+              clients[ObjectIdentifier(client.connection)] === client else { return }
+        let now = Date().timeIntervalSince1970
+        let idle = client.pendingBytes <= Self.remoteIdleBytes && client.keyframesInFlight.isEmpty
+        switch ticket.decide(idle: idle, alone: clients.count == 1, elapsed: now - lastRemoteKeyframeRequest) {
+        case .waitForDrain: return
+        case .checkAfter(let delay):
+            queue.asyncAfter(deadline: .now() + delay) { [weak self, weak client, weak ticket] in
+                guard let client, let ticket, client.drainRecovery === ticket else { return }
+                ticket.wake()
+                self?.checkDrain(client)
+            }
+        case .request:
+            client.keyframeWanted = false
+            lastRemoteKeyframeRequest = now
+            onKeyframeNeeded?()
+        }
+    }
     /// When the last keyframe went out, of any kind (the encoder's own, or one asked for).
     private var lastKeyframeAt: TimeInterval = 0
     static let remoteKeyframeSpacing: TimeInterval = 2
@@ -3431,6 +3481,9 @@ final class StreamServer {
                     client.keyframeBytesInFlight -= client.keyframesInFlight.remove(at: i).bytes
                     // The last of them taken: what they left behind them.
                     if client.keyframesInFlight.isEmpty { client.backlogFloor = client.pendingBytes }
+                }
+                if client.drainRecovery != nil && client.pendingBytes <= Self.remoteIdleBytes {
+                    self?.checkDrain(client)
                 }
             } else {
                 client.homePacing.bytesTaken(pendingBytes: client.pendingBytes)
