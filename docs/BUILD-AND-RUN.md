@@ -303,6 +303,7 @@ Scripts/make-dmg.sh --sign - .build/Sill.app .build/Sill.dmg   # the download's 
 Scripts/app-icon-previews.sh [--looks DIR]   # Settings' App Icon pictures from Packaging/*.icon (ictool, iOS Default look, 288 px at 8 bits; DIR: every look of each, iOS and macOS)
 python3 -m http.server 8000 --directory site   # the website at http://localhost:8000
 swiftc -O Scripts/hdr-screen.swift -o hdr-screen && ./hdr-screen go   # on a Mac with an HDR screen, by a person: what macOS says of its screens, where a capture of one puts ordinary white, and what changes the numbers; shows a strip of greys and captures that alone; `list` captures nothing
+swiftc -O Scripts/picture-quality/{score,main}.swift -o /tmp/picture-quality   # score two registered SDR crops (docs/steps/2027-01-02-picture-quality.md)
 Scripts/hdr-check/run.sh              # HDR's picture end to end on the SOFTWARE encoder: Sill's encoder on the 10-bit test pattern, then the device's own reading of it and a tile's ordinary picture; local, not in run-all
 Scripts/encoder-check/run.sh            # the encoder checks that never touch an encoder (safe while Sill.app streams)
 Scripts/menu-check/run.sh               # the menus' reader and mirror against Scripts/menufixture.swift, no host, no encoder (needs Accessibility)
