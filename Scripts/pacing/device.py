@@ -23,7 +23,7 @@ As each session ends it says when, in seconds since it connected, it had each pa
 the first picture (summarize.py's catalog table): "catalog {…}": list, apps (kinds 2 and 5), frame (the first
 keyframe whole), winIcons (the last icon of an app with a window in the list), icons (the last icon) and
 iconCount, winThumbs (every listed window has had a thumbnail), thumbCount.
-usage: device.py PORT [--seconds S] [--plain] [--reconnect] [--liveness-bytes] [--audio] [--tag NAME]"""
+usage: device.py PORT [--seconds S] [--plain] [--reconnect] [--liveness-bytes] [--audio] [--tag NAME] [--frame-metrics]"""
 import asyncio, json, os, ssl, struct, subprocess, sys, time
 
 def opt(name, default=None):
@@ -37,6 +37,9 @@ RECONNECT = "--reconnect" in sys.argv
 TAG = opt("--tag", "dev")
 BYTES_LIVENESS = "--liveness-bytes" in sys.argv
 AUDIO = "--audio" in sys.argv
+FRAME_METRICS = "--frame-metrics" in sys.argv
+if FRAME_METRICS:
+    from frame_metrics import FrameMetrics
 NEWEST = [0.0]      # the newest frame's stamp (the header's), across sessions
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get("PACING_OUT") or os.path.join(HERE, "..", "..", ".build", "pacing")
@@ -76,6 +79,7 @@ async def session(ctx, deadline):
     st = {"last": time.monotonic(), "worst": None, "frames": 0, "ages": [], "rtts": [], "bytes": 0,
           "keys": 0, "open": True, "why": None, "aud": 0, "aages": [], "next": {}, "gaps": 0}
     began = time.monotonic()
+    metrics = FrameMetrics(time.monotonic_ns()) if FRAME_METRICS else None
     cat = {"list": None, "apps": None, "frame": None, "winIcons": None, "icons": None, "iconCount": 0, "winThumbs": None, "thumbCount": 0}
     want = {"icons": None, "thumbs": None}      # the apps and the windows of the list still without an icon, a thumbnail
     def arrived(kind, key, payload):
@@ -124,7 +128,10 @@ async def session(ctx, deadline):
                 if kind == 1:
                     st["frames"] += 1
                     NEWEST[0] = max(NEWEST[0], ts)
-                    st["ages"].append(max(0.0, (time.time() - ts) * 1000))
+                    age_ms = (time.time() - ts) * 1000
+                    st["ages"].append(max(0.0, age_ms))
+                    if metrics is not None:
+                        metrics.frame(time.monotonic_ns(), age_ms, n, key)
                     if key: st["keys"] += 1
                 elif kind == 11 and len(payload) >= 8:
                     st["rtts"].append((time.monotonic() - struct.unpack(">d", payload[:8])[0]) * 1000)
@@ -173,6 +180,10 @@ async def session(ctx, deadline):
     for t in tasks: t.cancel()
     try: writer.close()
     except Exception: pass
+    if metrics is not None:
+        report = metrics.report(time.monotonic_ns())
+        report["closed"] = st["why"]
+        say("frame-metrics " + json.dumps(report, sort_keys=True, allow_nan=False))
     say("catalog " + json.dumps(cat))
     say(f"closed ({st['why']})")
     return st["why"]

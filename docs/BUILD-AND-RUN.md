@@ -251,6 +251,7 @@ Scripts/harness-photos.sh Scripts/harness-photos/main-iphone.cases --device ipho
 Scripts/harness-photos.sh Scripts/harness-photos/duo-layout-state.cases   # the Duo folded, bent and turned while the mock runs in its own window (`-SillLayout device`, `--then=S:POSE|hinge=DEG|do=keyboard|photo`), each case's console beside its photo (`--log`)
 Scripts/harness-photos.sh Scripts/harness-photos/stats-duo.cases --baseline origin/main   # Stats for Nerds in every pose, both sizes, and the overlay's CPU against the switch off (a case's --cpu=S: the app's CPU over S s after its photo, a share of one core)
 SILL_DISK_FLOOR_GB=15 Scripts/harness-photos.sh Scripts/harness-photos/set-070-a-duo.cases --baseline origin/main   # the same with the day's disk floor (DISK-FLOOR.txt's first field, in GB) for the tool's own 25
+python3 -B Scripts/pacing/test_frame_metrics.py   # device.py --frame-metrics measures completed receipts (docs/steps/2027-01-02-frame-metrics.md)
 Scripts/pacing/run.sh                   # remote pacing and the link's judge, this tree against origin/main, no encoder, all on loopback (~25 min; --full ~45; --list)
 Scripts/pacing/run.sh                   # pacing away and at home and the link's judge, this tree against origin/main, no encoder, all on loopback (~30 min; --full ~100; --list)
 Scripts/pacing/run.sh --home --max-seconds 53   # every case at home (issues #359 and #442, good links, two devices, the sound), no host past a minute (~70 min)
