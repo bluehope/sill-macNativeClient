@@ -4719,6 +4719,8 @@ package final class StreamCoordinator {
             Task { @MainActor in self.lookAtVirtualDesktop(); self.lookAtHDR() }
         }
 
+        windowSizeTask?.cancel()
+        windowSizeTask = nil
         testPicture.stop(givesBack: false)      // a Connection Test's picture ends with the stream it measured
         await capture.stop()
         await syntheticCapture.stop()
@@ -5627,6 +5629,10 @@ package final class StreamCoordinator {
         outOfReach = nil
         active = source
         streamDisplayScale = displayScale
+        if watchWindowSize, !virtualDisplay, asItIs == nil, !placeholderStreams,
+           filter != nil, case .window(let id) = source {
+            followWindowSize(id)
+        }
         streamDisplayHz = displayHz
         injector.displayScale = displayScale
         print("Streaming \(describe) at \(width)×\(height), \(fps) fps, \(streamBitrate / 1_000_000) Mbps" + (hdr.isOn ? ", \(HDRPolicy.words(hdr))" : ""))
@@ -9950,7 +9956,9 @@ package final class StreamCoordinator {
             // was rounded up never restarts at every poll; a move to a display of another scale alone
             // is `catalogPolled`'s).
             if let scw = catalog.window(id: id) {
-                if CaptureScale.windowNeedsRestart(encoder: encoderAsked, points: scw.frame.size,
+                // A catalog entry may still describe the previous capture size.
+                let points = windowSizeTask == nil ? scw.frame.size : Self.liveBounds(of: id)?.size ?? scw.frame.size
+                if CaptureScale.windowNeedsRestart(encoder: encoderAsked, points: points,
                                                    knob: captureScale, displayScale: Self.displayScale(of: scw)) {
                     _ = w
                     await select(active)
@@ -9982,6 +9990,40 @@ package final class StreamCoordinator {
     /// The size the running encoder was asked for, before a hardware encoder's limit held it
     /// (EncoderLimit): what a window's new size is compared with, so a held one never restarts at every poll.
     private var encoderAsked = (width: 0, height: 0)
+
+    private let watchWindowSize = ProcessInfo.processInfo.environment["SILL_WATCH_WINDOW_SIZE"] == "1"
+    private var windowSizeTask: Task<Void, Never>?
+
+    /// The catalog may lag a drag by a full poll. Read only the selected window.
+    /// Never change a running SCStream configuration in place on macOS 27.
+    private func followWindowSize(_ id: CGWindowID) {
+        windowSizeTask?.cancel()
+        let running = CGSize(width: encoderAsked.width, height: encoderAsked.height)
+        windowSizeTask = Task { @MainActor [weak self] in
+            var size = SettledWindowSize()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self, !Task.isCancelled, !self.shuttingDown,
+                      self.active == .window(id) else { return }
+                guard !self.switching, self.lockAllowed.windows, !self.connections.isEmpty,
+                      self.catalog.fullScreen[id] == nil, !self.catalog.away.contains(id),
+                      self.catalog.window(id: id) != nil, let rect = Self.liveBounds(of: id),
+                      rect.width > 0, rect.height > 0 else {
+                    size = SettledWindowSize()
+                    continue
+                }
+                let pixels = CaptureScale.windowSize(rect.size, knob: self.captureScale,
+                                                     displayScale: self.streamDisplayScale)
+                let next = CGSize(width: pixels.width, height: pixels.height)
+                if size.changed(next, from: running) {
+                    // select stops the watcher. Do not cancel the task running the switch.
+                    self.windowSizeTask = nil
+                    await self.select(.window(id))
+                    return
+                }
+            }
+        }
+    }
 
     // MARK: Trackpad gestures
 
