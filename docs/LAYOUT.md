@@ -1850,7 +1850,8 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   `run.py` measures with a synthetic test host for each quality and sillclient.py; `record.py`, pure, is its rules: what the
   output says, the table, when a number has changed, the page; `Tests/checks/speed-record`. `Scripts/connection-check/` (docs/connection-test-plan.md): `run.sh` runs `gate.py`, two synthetic test hosts on loopback,
   each under a minute, with a small device of its own: a whole Connection Test, then its rules (a device that never said it, padding
-  nobody asked for or too much of it, a stop, another device). `Scripts/frame-check/` (docs/frame-pace-plan.md): `feed.swift`, a stand-in Mac on 127.0.0.1 that streams a
+  nobody asked for or too much of it, a stop, another device). `Scripts/desktop-workloads/` generates offscreen changes and optional
+  software HEVC measurements. `Tests/checks/desktop-workloads/` verifies pixels without encoding. `Scripts/frame-check/` (docs/frame-pace-plan.md): `feed.swift`, a stand-in Mac on 127.0.0.1 that streams a
   moving picture at 60 or 120 frames a second, encoded once beforehand on the software encoder and played from memory (a
   synthetic host encodes live, 60 at most); `build.sh` builds it with the wire and the device's own CameraEncoder;
   `run.py OUT [case …]` runs the frame test and sessions with the feed in the agents' Duo simulator, inside slot A of the

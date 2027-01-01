@@ -15,6 +15,7 @@ HARNESSES = {
     "encoder-hardware": ("Scripts/encoder-check/harness/build.sh", ["Scripts/encoder-check/harness/build.sh"], 2),
     "encoder-check": ("Scripts/encoder-check/run.sh", ["Scripts/encoder-check/run.sh", "probe", "encoder"], 2),
     "camera-check": ("Scripts/camera-check/encoder.sh", ["Scripts/camera-check/encoder.sh"], 1),
+    "desktop-workloads": ("Scripts/desktop-workloads/run.sh", ["Scripts/desktop-workloads/run.sh", "--encode"], 1, "stop"),
     "frame-check": ("Scripts/frame-check/build.sh", ["Scripts/frame-check/build.sh"], 1),
     "hdr-check": ("Scripts/hdr-check/run.sh", ["Scripts/hdr-check/run.sh"], 1),
     "latency": ("Scripts/latency/build.sh", ["Scripts/latency/build.sh"], 3),
