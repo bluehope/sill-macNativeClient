@@ -6,10 +6,11 @@ import Foundation
 /// on, when a reconnect may take a Direct row, when a session over AWDL moves to the network,
 /// when a live session at home moves to the cable that came or off the one that went (`pathPlan`),
 /// and, for the Macs this device paired with, when they show as Remote rows and when a lost one is
-/// dialed away from home; at home, what a row of a Mac whose door speaks TLS says and what a tap
-/// on it does, whether a connection runs over the USB cable as this device sees it, the key each
-/// connection of a session at home is pinned to and what its end means, what the Mac's answer to
-/// an ask means, where a pairing link goes, and the words for all of it.
+/// dialed away from home; at home, the TXT record a row is read with, what a row of a Mac whose
+/// door speaks TLS says and what a tap on it does, whether a connection runs over the USB cable as
+/// this device sees it, the key each connection of a session at home is pinned to and what its end
+/// means, what the Mac's answer to an ask means, where a pairing link goes, and the words for all
+/// of it.
 /// AWDL takes the radio off its Wi-Fi channel (CLAUDE.md, trackpad stutter), so the device asks for
 /// it only when a Mac it has seen with Direct Wireless Connection on is missing from the network,
 /// or when the user taps Search Nearby, never while connected, and leaves it once the network lists
@@ -135,20 +136,26 @@ enum DiscoveryPolicy {
 
     /// How a row's Mac is reachable: the one word at the end of its row.
     enum Method: Hashable {
-        case wired, wifi, direct
+        /// `ethernet`: the Mac's own Ethernet, reached over this device's Wi-Fi ("The Mac's Ethernet", below): a way a
+        /// session runs and moves (`pathPlan`), never a row's word nor the session's, which name this device's own link.
+        case wired, ethernet, wifi, direct
 
         var word: String {
             switch self {
-            case .wired: return "Wired"
-            case .wifi: return "Wi\u{2011}Fi"   // a non-breaking hyphen: never "Wi-" and "Fi" on two lines
-            case .direct: return "Direct"
+            case .wired: return String(localized: "Wired")
+            case .ethernet: return "Ethernet"
+            case .wifi: return String(localized: "Wi\u{2011}Fi")   // a non-breaking hyphen: never "Wi-" and "Fi" on two lines
+            case .direct: return String(localized: "Direct", comment: "How a device reaches the Mac: a direct connection")
             }
         }
 
-        /// The order a session prefers its paths in (`pathPlan`): the cable over Wi-Fi over Direct.
+        /// The order a session prefers its paths in (`pathPlan`; Noah, 2026-12-22: "USB > Ethernet > Wi-Fi > Direct >
+        /// VPN"): the cable, the Mac's Ethernet, its Wi-Fi, Direct. A remote session (a VPN, the internet) is none of
+        /// these: it is only dialled while no row lists the Mac.
         var rank: Int {
             switch self {
-            case .wired: return 2
+            case .wired: return 3
+            case .ethernet: return 2
             case .wifi: return 1
             case .direct: return 0
             }
@@ -441,16 +448,163 @@ enum DiscoveryPolicy {
         session == network
     }
 
+    // MARK: The Mac's Ethernet
+
+    // A Mac on Ethernet and Wi-Fi at once is one row, and its Bonjour name resolves to the addresses of both, so a dial of
+    // the row took either: with Noah's Mac docked, his devices came in over its Wi-Fi 10 times and over its Ethernet 26
+    // times in six hours (2026-12-21). From this side the two look alike: the browser says on which of this device's
+    // interfaces the Mac is seen, never on which of the Mac's. So the Mac says it: the address of its Ethernet, while that is
+    // on the same network as its Wi-Fi, in its record (`e`, EthernetTXT, sealed for the devices paired with it). The device
+    // dials that address first, for a second, then the row as listed, and a session on the Mac's Wi-Fi moves to it
+    // (`pathPlan`). One radio then carries the picture instead of two on the same channel.
+
+    /// Where a network row's Mac is dialled on its own Ethernet: its address on the network (4 or 16 bytes), its link-local
+    /// IPv6 one when its record says one (`EthernetMisses.address` picks), the port, and this device's interface on that network.
+    struct EthernetDial: Hashable {
+        var address: [UInt8]
+        var link: [UInt8]? = nil
+        var port: UInt16
+        var interface: String
+    }
+
+    /// The dial of the Mac's Ethernet for a row, from the place its record says (nil for none: an older Mac, one with no
+    /// Ethernet beside its Wi-Fi, one not paired with this device): its address on the network, the port, and its link-local
+    /// address. Only on this device's own network, over an interface the
+    /// browser saw the Mac on: its own Ethernet adapter before its Wi-Fi (`networks`: this device's addresses with their
+    /// prefix lengths). So an address on another network is never dialled, wherever the record came from, nor one of this
+    /// device's own. Never for a Direct row, nor over peer-to-peer Wi-Fi.
+    static func ethernetDial(place: (address: [UInt8], port: UInt16, link: [UInt8]?)?, direct: Bool, interfaces: [Interface],
+                             networks: [(interface: String, address: [UInt8], prefix: Int)]) -> EthernetDial? {
+        guard !direct, let place, place.port > 0, !networks.contains(where: { $0.address == place.address }) else { return nil }
+        let own = interfaces.filter { !isPeerToPeer($0.name) }
+        let mine = own.filter { $0.type == .wiredEthernet } + own.filter { $0.type == .wifi }
+        let reached = mine.first { i in
+            networks.contains { $0.interface == i.name && sameNetwork($0.address, place.address, prefix: $0.prefix) }
+        }
+        return reached.map { EthernetDial(address: place.address, link: place.link, port: place.port, interface: $0.name) }
+    }
+
+    /// Whether two addresses of one kind share their first `prefix` bits (1 or more). Link-local ones never: every network
+    /// has the same.
+    static func sameNetwork(_ a: [UInt8], _ b: [UInt8], prefix: Int) -> Bool {
+        guard a.count == b.count, prefix > 0, prefix <= a.count * 8, !isLinkLocal(a), !isLinkLocal(b) else { return false }
+        for i in 0..<a.count {
+            let bits = min(8, max(0, prefix - i * 8))
+            let mask = UInt8(truncatingIfNeeded: 0xFF00 >> bits)
+            if a[i] & mask != b[i] & mask { return false }
+        }
+        return true
+    }
+
+    /// Whether `interface` is the USB cable to the Mac, for the order alone: it has no address yet, only link-local ones, or
+    /// this device's own as it shares its connection over the cable (172.20.10.1, Personal Hotspot over USB). Any other
+    /// address is a network's, so it is an Ethernet adapter. What pairs without a code asks more (`onCable`).
+    static func isUSB(_ interface: String, own: [(interface: String, address: [UInt8])]) -> Bool {
+        own.filter { $0.interface == interface }.allSatisfy { isLinkLocal($0.address) || $0.address == [172, 20, 10, 1] }
+    }
+
+    /// What a network row's Mac is dialled on first, by a tap, an automatic reconnect and every move to the network; the row
+    /// as listed is the fallback of each.
+    enum FirstDial: Equatable {
+        /// The USB cable (`dialInterface`).
+        case usb
+        /// The Mac's Ethernet (`EthernetDial`), over this device's adapter or its Wi-Fi.
+        case ethernet
+        /// This device's own Ethernet adapter, wherever the Mac answers there.
+        case adapter
+        /// The row as listed, the system picking.
+        case listed
+    }
+
+    /// `wired`: the row says Wired, and `usb`: over the cable (`isUSB`); `ethernet`: the Mac's Ethernet can be dialled, and
+    /// did not just fail to answer (`EthernetMisses.held`).
+    static func firstDial(wired: Bool, usb: Bool, ethernet: Bool) -> FirstDial {
+        if wired, usb { return .usb }
+        if ethernet { return .ethernet }
+        return wired ? .adapter : .listed
+    }
+
+    /// A dial of the Mac's Ethernet not ready within this long gives way to the row as listed: on the same network a session
+    /// is ready in milliseconds, and one whose first packet was lost sends the next after a second, by which time the row
+    /// answers. Never a connect that hangs.
+    static let ethernetWait = 1.0
+    /// A Mac's Ethernet that did not answer is not dialled first again for this long, so a network whose Wi-Fi cannot reach
+    /// its cables costs one second once, not at every connect. A session there still tries it now and then (`pathPlan`).
+    static let ethernetHold = 600.0
+
+    /// The Mac's Ethernets that did not answer this device, since Sill opened: how many times in a row, and when the last dial
+    /// started. One that answers is forgotten. The oldest goes past 16.
+    ///
+    /// Which of its two addresses is dialled: the link-local one first, what nearly every session at home has run on (300 of
+    /// 307 in one Mac's log): reached and answered on that link alone, and taken by no VPN. A network whose Wi-Fi does not
+    /// carry IPv6 to its cables never answers there, so the next try, and every second one, goes to the network's own address;
+    /// a place that answered there is dialled there first from then on.
+    struct EthernetMisses: Equatable {
+        struct Miss: Equatable {
+            var count: Int
+            var at: Double
+        }
+        private(set) var each: [EthernetDial: Miss] = [:]
+        private(set) var plain: Set<EthernetDial> = []
+
+        func address(_ dial: EthernetDial) -> [UInt8] {
+            let second = (each[dial]?.count ?? 0) % 2 == 1
+            return plain.contains(dial) == second ? dial.link ?? dial.address : dial.address
+        }
+        mutating func missed(_ dial: EthernetDial, at: Double) {
+            each[dial] = Miss(count: (each[dial]?.count ?? 0) + 1, at: at)
+            if each.count > 16, let oldest = each.min(by: { $0.value.at < $1.value.at }) { each[oldest.key] = nil }
+        }
+        mutating func answered(_ dial: EthernetDial) {
+            let atLink = address(dial) == dial.link
+            if plain.count > 16 { plain = [] }
+            if atLink { plain.remove(dial) } else if dial.link != nil { plain.insert(dial) }
+            each[dial] = nil
+        }
+        /// Whether a tap or a reconnect leaves it out now.
+        func held(_ dial: EthernetDial, now: Double) -> Bool { each[dial].map { now - $0.at < ethernetHold } ?? false }
+    }
+
+    /// The Mac's Ethernet of each network row that has one, by Bonjour name, and since when the row has said that very one
+    /// without a break.
+    struct EthernetSightings: Equatable {
+        var dial: [String: EthernetDial] = [:]
+        var since: [String: Double] = [:]
+    }
+
+    /// The sightings after the rows changed (or were looked at again) at `now`: another address, port or interface is another
+    /// sighting; a record made again with the same is not.
+    static func ethernetSightings(_ previous: EthernetSightings, rows: [(name: String, dial: EthernetDial?)], now: Double) -> EthernetSightings {
+        var next = EthernetSightings()
+        for row in rows {
+            guard let dial = row.dial, next.dial[row.name] == nil else { continue }
+            next.dial[row.name] = dial
+            next.since[row.name] = previous.dial[row.name] == dial ? previous.since[row.name] ?? now : now
+        }
+        return next
+    }
+
+    /// What a session runs on, for `pathPlan`: `route`, this device's own link, but for one over its Wi-Fi to the Mac's
+    /// Ethernet. `onEthernet`: it came in at the address the Mac's row says, or the Mac says it came in on its Ethernet
+    /// (`HostSettingsState.cameInOn`); `offered`: the row has said one this session, so there is another way than this one. A
+    /// Mac with Ethernet alone says none, and its sessions stay where they are.
+    static func pathRoute(_ route: Method?, onEthernet: Bool, offered: Bool) -> Method? {
+        route == .wifi && onEthernet && offered ? .ethernet : route
+    }
+
     // MARK: Following the best path
 
     // An established connection keeps the interface it was made on for life: TCP does not move.
     // Noah's tests on 2026-09-25: a session made over Wi-Fi stayed there after he plugged the cable
     // in, until he disconnected and connected again, and one over the cable, unplugged, hung a
     // while, fell to the connect screen and came back over Wi-Fi. A live session now follows the
-    // best path its Mac is reachable on, the cable over Wi-Fi over Direct (`Method.rank`), with the
+    // best path its Mac is reachable on, the cable over the Mac's Ethernet over its Wi-Fi over Direct
+    // (`Method.rank`), with the
     // make-before-break hand-over of the move from AWDL (StreamClient.followBestPath): up to the
-    // cable once the network browser has listed the Mac on it for `cableSettle`, down to Wi-Fi at
-    // once when the cable's path is gone. Never from Wi-Fi to Wi-Fi, never off a cable that works
+    // cable once the network browser has listed the Mac on it for `cableSettle`, or to the Mac's
+    // Ethernet once its row has said one for as long (since 2026-12-22), down to the network at
+    // once when the cable's path is gone, and to the Mac's Wi-Fi when its Ethernet has. Never from
+    // Wi-Fi to the same Wi-Fi, never off a cable that works
     // (a connection the Mac closed while the cable stays listed is made again over the cable),
     // never off a Direct session but to the network (`moveToNetwork`), never a remote session (the
     // plan keeps it where it is; `moveHome` brings it home once the network lists its Mac), and
@@ -472,6 +626,11 @@ enum DiscoveryPolicy {
     /// connection that has brought back no pong for this long has lost its path, whatever iOS says
     /// of it: a ping goes every 0.25 s, and over the cable its pong is back in 1–2 ms.
     static let pongSilence = 1.0
+    /// On the Mac's Ethernet, while its row still says one, a connection that has brought back no pong for this long has lost
+    /// it: the Mac's word that it went may be late or lost, and iOS cannot know (this device's own Wi-Fi is fine). Longer
+    /// than `pongSilence`, which counts once the word is there: this device's Wi-Fi can fall silent for a second or two by
+    /// itself. Half of what ends a session (the 6 s of StreamClient's liveness), which then never comes to it.
+    static let ethernetSilence = 3.0
     /// The longest wait between two moves up to one listing of the cable (`upWait`).
     static let upBackoffCap = 60.0
 
@@ -539,8 +698,9 @@ enum DiscoveryPolicy {
     struct PathInput: Equatable {
         /// ProcessInfo.systemUptime.
         var now: Double
-        /// The path the session runs on: its word (`sessionRoute`), and Direct while it is connected
-        /// over AWDL; nil when its path does not say, and then it never moves.
+        /// The path the session runs on: its word (`sessionRoute`), Direct while it is connected
+        /// over AWDL, and Ethernet over Wi-Fi to the Mac's (`pathRoute`); nil when its path does not say,
+        /// and then it never moves.
         var route: Method?
         /// The session's connection failed or closed.
         var dead = false
@@ -574,11 +734,24 @@ enum DiscoveryPolicy {
         /// moves only home, once the network lists its Mac (`moveHome`, docs/remote-bundle-plan.md
         /// §7), and its end is the remote reconnect's (StreamClient+Remote).
         var remote = false
+        /// The Mac's Ethernet as its row says it now (`EthernetSightings`): this device's interface to it and
+        /// since when, nil while the row says none, or none this device can dial.
+        var ethernet: String? = nil
+        var ethernetSince: Double? = nil
+        /// The sighting of it a move found to reach another Mac, or another launch of Sill (as `refusedCable`).
+        var refusedEthernet: Double? = nil
+        /// Dials of it in a row that did not answer, and when the last one started (`EthernetMisses`).
+        var ethernetFailures = 0
+        var lastEthernetMiss: Double? = nil
+        /// When this connection became the session's: the Mac's word on which of its links it came in on
+        /// (kind 16) comes right after, and a session on its Ethernet already is not moved there.
+        var sessionSince: Double? = nil
     }
 
     /// Why a session stays on its path, for the DEBUG console's "kept: …".
     enum Keep: Equatable {
         case routeUnknown, direct, remote, cable, cableUnlisted, wifi, cableSettling, upTooSoon, cableFailing, cableRefused, noWifi, downTooSoon, lost
+        case ethernet, ethernetUnlisted, ethernetSettling, ethernetTooSoon, ethernetFailing, ethernetRefused
 
         var text: String {
             switch self {
@@ -593,8 +766,14 @@ enum DiscoveryPolicy {
             case .cableFailing: return "the cable is up, but the last move to it did not complete; the next waits longer"
             case .cableRefused: return "the cable reaches another Mac, or another launch of Sill; not tried again until it is plugged in again"
             case .noWifi: return "the cable went away, and the Mac is not on Wi\u{2011}Fi"
-            case .downTooSoon: return "the cable went away, but the last move to Wi\u{2011}Fi was under 5 s ago"
+            case .downTooSoon: return "the path went away, but the last move off one was under 5 s ago"
             case .lost: return "Wi\u{2011}Fi's path is gone, and there is no cable"
+            case .ethernet: return "on the Mac's Ethernet"
+            case .ethernetUnlisted: return "on the Mac's Ethernet, which it no longer says it has; its pongs say it works"
+            case .ethernetSettling: return "the Mac's Ethernet appeared; waiting for it to settle"
+            case .ethernetTooSoon: return "the Mac's Ethernet is up, but the last move was under 5 s ago"
+            case .ethernetFailing: return "the Mac's Ethernet is up, but did not answer the last time; the next try waits longer"
+            case .ethernetRefused: return "the Mac's Ethernet reaches another Mac, or another launch of Sill; not tried again while it lasts"
             }
         }
     }
@@ -603,23 +782,31 @@ enum DiscoveryPolicy {
         /// Keep the session where it is, and look again at `recheckAt` (nil: when something changes).
         case stay(Keep, recheckAt: Double?)
         /// Dial the Mac on `interface` beside the session and hand the session over: up to the
-        /// cable with the fence, down to Wi-Fi without one (nothing on the old path comes back).
+        /// cable, or from Wi-Fi to the Mac's Ethernet (`.ethernet`), with the fence; down from the
+        /// cable, or from the Mac's Ethernet, without one (nothing on the old path comes back): to the
+        /// Mac's Ethernet while its row says one, else to its Wi-Fi.
         case moveTo(Method, interface: String)
         /// The connection is dead, and it ran over the cable: dial the Mac now, not after the
         /// reconnect's retry timer. Over the cable again on `interface` (`.wired`: the browser still
         /// lists it and nothing said its path went, so the Mac closed the connection, the row as
-        /// listed as the fallback, as a tap on a Wired row), or on Wi-Fi on `interface` (`.wifi`).
+        /// listed as the fallback, as a tap on a Wired row), or on the network on `interface` (the
+        /// Mac's Ethernet, else `.wifi`). Or it ran to the Mac's Ethernet, which the Mac no longer says it
+        /// has: on its Wi-Fi.
         case reconnectNow(Method, interface: String)
     }
 
     /// Whether the session connection's path is gone: it is dead, iOS says so (`pathReported`), or,
     /// over the cable, the network browser no longer lists the Mac on a wired interface and either
-    /// iOS hints it (`pathHinted`) or no pong has come back for `pongSilence`. A browser that stops
+    /// iOS hints it (`pathHinted`) or no pong has come back for `pongSilence`; or, on the Mac's
+    /// Ethernet, no pong has come back for that long since its row stopped saying one, or for
+    /// `ethernetSilence` while it still does. A browser that stops
     /// listing a working cable for a moment never takes the session off it: its pongs keep coming.
     static func pathGone(_ i: PathInput) -> Bool {
         if i.dead || i.pathReported { return true }
+        let silence = i.now - i.lastPong
+        if i.route == .ethernet { return silence >= (i.ethernet == nil ? pongSilence : ethernetSilence) }
         guard i.route == .wired, i.wired == nil else { return false }
-        return i.pathHinted || i.now - i.lastPong >= pongSilence
+        return i.pathHinted || silence >= pongSilence
     }
 
     /// What a live session does about its path now (Noah, 2026-09-25): move up to the cable, down to
@@ -636,17 +823,46 @@ enum DiscoveryPolicy {
     /// Wi-Fi. Nothing ever moves a session to Direct or off it (the reconnect and `moveToNetwork`
     /// do), from Wi-Fi to Wi-Fi, or off a cable that works, and nothing here moves a remote session
     /// (`remote`), whatever its path says.
+    ///
+    /// The Mac's Ethernet (2026-12-22) is a path between the two. Up to it from the Mac's Wi-Fi, once the row has said it
+    /// for `cableSettle` (and the session has run as long, or the last move down is as old), `pathHysteresis` after the last
+    /// move up and `upWait` after dials of it that did not answer; a cable on its way goes first, one that fails or is
+    /// refused leaves it its turn. From it up to the cable, as from Wi-Fi. Down from the cable to it, rather than to
+    /// Wi-Fi, unless it failed or was refused. Down from it to the Mac's Wi-Fi once its path is gone (`pathGone`), not
+    /// within `pathHysteresis` of the last move down; not when this device's own path went, which no other address of the
+    /// Mac's helps. A dead connection on it is made again on the Mac's Wi-Fi at once only when the Mac no longer says it has
+    /// Ethernet; while it does, the Mac closed it, and it ends as one on Wi-Fi does (the reconnect dials the row).
     static func pathPlan(_ i: PathInput) -> PathPlan {
         if i.remote { return .stay(.remote, recheckAt: nil) }
         guard let route = i.route else { return .stay(.routeUnknown, recheckAt: nil) }
         if route == .direct { return .stay(.direct, recheckAt: nil) }
+        if route == .ethernet, pathGone(i) { return offEthernet(i) }
+        // Up: the cable, then the Mac's Ethernet, each only over a lesser path.
+        var cable: PathPlan?
         if !i.dead, Method.wired.rank > route.rank, let wired = i.wired, let since = i.wiredSince {
-            if since == i.refusedCable { return .stay(.cableRefused, recheckAt: nil) }
-            let settled = max(since, i.lastDown ?? since) + cableSettle
-            let due = max(settled, (i.lastUp ?? -.infinity) + upWait(failures: i.upFailures))
-            if i.now >= due { return .moveTo(.wired, interface: wired) }
-            return .stay(due > settled ? (i.upFailures > 0 ? .cableFailing : .upTooSoon) : .cableSettling, recheckAt: due)
+            if since == i.refusedCable {
+                cable = .stay(.cableRefused, recheckAt: nil)
+            } else {
+                let settled = max(since, i.lastDown ?? since) + cableSettle
+                let due = max(settled, (i.lastUp ?? -.infinity) + upWait(failures: i.upFailures))
+                if i.now >= due { return .moveTo(.wired, interface: wired) }
+                cable = .stay(due > settled ? (i.upFailures > 0 ? .cableFailing : .upTooSoon) : .cableSettling, recheckAt: due)
+            }
         }
+        let cableComes = cable != nil && i.upFailures == 0 && i.wiredSince != i.refusedCable
+        if !i.dead, !i.pathReported, !cableComes, Method.ethernet.rank > route.rank, let up = ethernetPlan(i) {
+            guard case .stay(let why, let at) = up else { return up }
+            // Beside a cable that fails or was refused: its reason, and whichever is due first.
+            guard case .stay(let first, let due)? = cable else { return .stay(why, recheckAt: at) }
+            return .stay(first, recheckAt: [due, at].compactMap { $0 }.min())
+        }
+        if route == .ethernet {
+            // Its silence is watched, beside a cable on its way, that fails or was refused too: whichever look comes first.
+            let look = i.lastPong + (i.ethernet == nil ? pongSilence : ethernetSilence)
+            guard case .stay(let first, let due)? = cable else { return .stay(i.ethernet == nil ? .ethernetUnlisted : .ethernet, recheckAt: look) }
+            return .stay(first, recheckAt: min(due ?? look, look))
+        }
+        if let cable { return cable }
         let gone = pathGone(i)
         if route == .wifi { return .stay(gone ? .lost : .wifi, recheckAt: nil) }
         guard gone else {
@@ -655,12 +871,36 @@ enum DiscoveryPolicy {
             return .stay(.cable, recheckAt: nil)
         }
         if i.dead, !i.pathReported, let wired = i.wired { return .reconnectNow(.wired, interface: wired) }
-        guard let wifi = i.wifi else { return .stay(.noWifi, recheckAt: nil) }
-        if i.dead { return .reconnectNow(.wifi, interface: wifi) }
+        // Down: the Mac's Ethernet while it is said, and answered when last dialled, else its Wi-Fi.
+        let ethernet = i.ethernetFailures == 0 && i.ethernetSince != i.refusedEthernet ? i.ethernet : nil
+        guard let interface = ethernet ?? i.wifi else { return .stay(.noWifi, recheckAt: nil) }
+        let next: Method = ethernet == nil ? .wifi : .ethernet
+        if i.dead { return .reconnectNow(next, interface: interface) }
         if let last = i.lastDown, i.now < last + pathHysteresis {
             return .stay(.downTooSoon, recheckAt: last + pathHysteresis)
         }
+        return .moveTo(next, interface: interface)
+    }
+
+    /// The Mac's Ethernet, a session's path, is gone (`pathGone`): to its Wi-Fi.
+    private static func offEthernet(_ i: PathInput) -> PathPlan {
+        // This device's own Wi-Fi went: nothing of the Mac's is nearer. (Checked first: a report stands for a dead one too.)
+        guard !i.pathReported, let wifi = i.wifi else { return .stay(.lost, recheckAt: nil) }
+        if i.dead { return i.ethernet == nil ? .reconnectNow(.wifi, interface: wifi) : .stay(.lost, recheckAt: nil) }
+        if let last = i.lastDown, i.now < last + pathHysteresis { return .stay(.downTooSoon, recheckAt: last + pathHysteresis) }
         return .moveTo(.wifi, interface: wifi)
+    }
+
+    /// Up from the Mac's Wi-Fi to its Ethernet: the move, or why not yet and when to look again; nil while its row says none.
+    private static func ethernetPlan(_ i: PathInput) -> PathPlan? {
+        guard let interface = i.ethernet, let since = i.ethernetSince else { return nil }
+        if since == i.refusedEthernet { return .stay(.ethernetRefused, recheckAt: nil) }
+        let settled = max(since, i.lastDown ?? since, i.sessionSince ?? since) + cableSettle
+        let afterUp = (i.lastUp ?? -.infinity) + pathHysteresis
+        let afterMiss = i.ethernetFailures > 0 ? (i.lastEthernetMiss ?? -.infinity) + upWait(failures: i.ethernetFailures) : -.infinity
+        let due = max(settled, afterUp, afterMiss)
+        if i.now >= due { return .moveTo(.ethernet, interface: interface) }
+        return .stay(due == settled ? .ethernetSettling : due == afterMiss ? .ethernetFailing : .ethernetTooSoon, recheckAt: due)
     }
 
     // MARK: After the background, and a Mac whose row stays listed (issue #69)
@@ -711,6 +951,36 @@ enum DiscoveryPolicy {
         return now >= due ? (true, nil) : (false, due)
     }
 
+    // A Mac at home shown as Remote after about a day (asked for by mail, 2026-12-20): a network browser
+    // NWBrowser left `.waiting` (any error but Local Network's PolicyDenied) was never made again, only a
+    // failed one was; and the one made at the return from the background is made at willEnterForeground,
+    // before the app is active and perhaps before Wi-Fi is back. Whether iOS ever moves such a browser to
+    // `.ready` by itself is not known; if it does not, the Mac's row stays unlisted until Sill is relaunched.
+
+    /// How long the network browser may wait (`.waiting`, any error but PolicyDenied) in the foreground
+    /// before it counts as failed, and is made again after `browserRetryDelay` as a failed one is.
+    static let browserWaitLimit = 5.0
+
+    /// Whether a network browser waiting since `waitingSince` counts as failed now, or when to look again:
+    /// `browserWaitLimit` after it began to wait, and at once when the app becomes active (`becameActive`),
+    /// only in the foreground (one in the background is made again at the return anyway). One that does
+    /// not wait (nil) is left alone.
+    static func waitingBrowserFails(waitingSince: Double?, foreground: Bool, becameActive: Bool,
+                                    now: Double) -> (fails: Bool, recheckAt: Double?) {
+        guard foreground, let waitingSince else { return (false, nil) }
+        if becameActive { return (true, nil) }
+        let due = waitingSince + browserWaitLimit
+        return now >= due ? (true, nil) : (false, due)
+    }
+
+    /// Whether the browser made at the return from the background (`madeAtReturn`, not yet looked at) is
+    /// watched as a waiting one from the moment the app becomes active: it has not said it is ready by then
+    /// (it may have been made before Wi-Fi was back), so unless it does within `browserWaitLimit` it counts as
+    /// failed and is made again. Once per return. Not made again at once: its ready may be on its way.
+    static func watchAtActive(madeAtReturn: Bool, ready: Bool) -> Bool {
+        madeAtReturn && !ready
+    }
+
     /// What a browser's rows are read from: while a browser made again settles (before `settleEnds`),
     /// its own results (`fresh`), then those of the browser it replaced (`kept`) whose names it does
     /// not list yet; after that, its own alone. A name in both is the new browser's.
@@ -750,11 +1020,11 @@ enum DiscoveryPolicy {
     /// hears it once), and after `reconnectDials` that the dials stopped, in the words the remote
     /// path's end uses.
     static func reconnectLine(mac: String, failed: Int, direct: Bool) -> String {
-        if failed >= reconnectDials { return "Stopped trying to reach \(mac). Tap it to try again." }
+        if failed >= reconnectDials { return String(localized: "Stopped trying to reach \(mac). Tap it to try again.") }
         if failed >= reconnectQuietAfter {
-            return "\(mac) isn\u{2019}t answering. It may be asleep. Sill keeps trying, or tap it to try now."
+            return String(localized: "\(mac) isn\u{2019}t answering. It may be asleep. Sill keeps trying, or tap it to try now.")
         }
-        return direct ? "Reconnecting to \(mac) directly\u{2026}" : "Reconnecting to \(mac)\u{2026}"
+        return direct ? String(localized: "Reconnecting to \(mac) directly\u{2026}") : String(localized: "Reconnecting to \(mac)\u{2026}")
     }
 
     /// What this device watched when a window list says nothing streams (`autoDesktop`).
@@ -773,6 +1043,11 @@ enum DiscoveryPolicy {
         /// Asks for it once the closed window's wait has passed (two seconds and the worst recent round
         /// trip), unless the person picked or launched something meanwhile (StreamClient).
         case askAfterWait
+        /// Asks for it again in this many seconds, when the spacing since the last automatic request
+        /// ends: that request brought no stream that lasted (the Mac could not start the Desktop, the
+        /// black screen of 2026-10-28, or stopped it within the spacing) and the person chose nothing
+        /// since. One re-check, which StreamClient keeps and `autoDesktopRecheck` judges when it comes due.
+        case askIn(Double)
         /// Nothing.
         case leave
     }
@@ -788,13 +1063,30 @@ enum DiscoveryPolicy {
     /// send); after the closed window's wait when a window it watched has left the list (a window can
     /// leave it for a second or two: a Space change, full screen); never when that window is still
     /// listed, a pick that failed, which is the person's to retry. Never within `autoDesktopSpacing` of
-    /// the last automatic request (`sinceLastAuto`).
-    static func autoDesktop(watched: Watched, sinceLastAuto: Double) -> AutoDesktop {
-        guard sinceLastAuto > autoDesktopSpacing else { return .leave }
+    /// the last automatic request (`sinceLastAuto`): within it, watching nothing or the Desktop, the
+    /// device asks again once the spacing ends (`askIn`), when the person chose nothing since that
+    /// request (`choseSinceLastAuto`: a pick, a launch, or a pick made again after a move). On
+    /// 2026-10-28 the Mac could not start the Desktop the device asked for on its first list, its
+    /// next lists came within the spacing, and nothing asked again: the panel stayed black until the
+    /// person left. A clock set back waits the spacing, never longer.
+    static func autoDesktop(watched: Watched, sinceLastAuto: Double, choseSinceLastAuto: Bool) -> AutoDesktop {
+        let spaced = sinceLastAuto > autoDesktopSpacing
         switch watched {
-        case .nothing, .desktop: return .ask
-        case .window(let listed): return listed ? .leave : .askAfterWait
+        case .nothing, .desktop:
+            if spaced { return .ask }
+            return choseSinceLastAuto ? .leave : .askIn(min(autoDesktopSpacing, autoDesktopSpacing - sinceLastAuto))
+        case .window(let listed):
+            guard spaced else { return .leave }
+            return listed ? .leave : .askAfterWait
         }
+    }
+
+    /// The re-check `askIn` set, come due: the Desktop again only while nothing streams still, the
+    /// person chose nothing since it was set, and no other automatic request went out (each starts its
+    /// own spacing, and its own re-check). So a Desktop that failed is asked for once more 10 s after,
+    /// and a Mac that keeps failing every 10 s, never faster.
+    static func autoDesktopRecheck(nothingStreams: Bool, choseSince: Bool, askedSince: Bool) -> Bool {
+        nothingStreams && !choseSince && !askedSince
     }
 
     /// The memory after a state from `mac`: true moves it to the front, false removes it, nil (an
@@ -851,6 +1143,73 @@ enum DiscoveryPolicy {
     /// "0" a TLS door open to any device, anything else a TLS door for paired devices only.
     enum HomeDoor: Hashable { case plain, pairingRequired, open }
 
+    /// A Bonjour result's TXT record as its row reads it (§7.3): the recognition tag (`r`, nil for
+    /// none) and the home door (`p`). StreamClient.record(of:) reads it from the result's metadata,
+    /// and a result whose metadata is not `.bonjour`, or whose record holds no entry, carries none
+    /// (nil). A Sill with an identity always advertises `r` (HostIdentity.txtRecord), so its own
+    /// record is never empty; a plain door without one (an older Sill.app, the CLI) registers none.
+    struct RowRecord: Hashable {
+        var tag: String?
+        var door: HomeDoor
+        /// The Mac's version of Sill (`v`, VersionTXT.shown, #496): nil from a Mac before 0.7.1, or a value not in its form.
+        var version: String? = nil
+        /// Where the Mac's Ethernet answers (`e`, EthernetTXT), as it is in the record: sealed for the devices paired with that
+        /// Mac, under this record's tag.
+        var ethernet: String? = nil
+        /// The Mac asks its person before it pairs a device over the USB cable (`c`, CableTXT).
+        var cableAsks = false
+    }
+
+    /// What a kept record belongs to (`rowRecords`): one browser's result for one service.
+    /// `browser` is the browser that delivered it: StreamClient numbers each browser it makes, so one
+    /// made again after the background or a failure (issue #69) is another browser, and the DEBUG
+    /// harness's test rows, which no browser lists, take 0. `name` and `domain` are the service's
+    /// Bonjour name and domain: a browser that lists a name in two domains has two results, and each
+    /// row is read with the record of the result it is built from.
+    struct RowRecordKey: Hashable {
+        var browser: Int
+        var name: String
+        var domain: String
+    }
+
+    /// The record each result shown is read with: its own, else the last record that result
+    /// (`RowRecordKey`: this browser, this name and domain) carried while its browser has listed it
+    /// without a break, forgotten once it leaves the browser's results (`previous`: the records
+    /// after the last look; `listed`: each result shown now, with its key and its own record).
+    /// Noah's iPad, 2026-10-27, on the connect screen with the USB cable in: the Mac was listed on
+    /// anpi0, en2 and en0 with its record (p=1); with the cable pulled the same result came back on
+    /// en2 and en0, then on en0 alone, with no record at all, so its row was taken by its name
+    /// alone and read as a plain door, "Update Sill" by the no-downgrade rule (`rowWord`), and a
+    /// tap dialed nothing, and it stayed so. A record that comes replaces the kept one, whatever it
+    /// says: it is the Mac's own word (a new tag, Require pairing turned off, `p` gone). A browser
+    /// made again is a break: its own results are read with what it delivers itself, which a fresh
+    /// browse resolves again (on the simulator a browser listed a new name only once its TXT record
+    /// answered), and the results of the browser it replaced, shown beside them while it settles
+    /// (`browserResults`), keep theirs only while they are shown. The replaced browser reported
+    /// nothing once it was suspended (iOS may have made its connection defunct without a word), so
+    /// a Mac whose registration went meanwhile, its name taken by another service with no record
+    /// (an older Sill, the CLI), would otherwise have been read as that Mac by its old tag (the
+    /// review of #232). So a row never gains a door that no record gave it: what is kept is a
+    /// record this very browser delivered for that result, and a tap dials as that record says
+    /// (`homeDial`: pinned to the saved Mac's key over TLS, never plain). A Mac that really went
+    /// back to a plain door reads "Update Sill" again once its name is listed afresh: the browser's
+    /// removal of the name (about a second after its Sill's goodbye) is the break, with no timer,
+    /// and another Sill's registration comes after it. While one browser keeps listing a result
+    /// without a break, though, a removal it never reported (a lost goodbye, a removal and a
+    /// registration in one report) leaves whatever service now answers under that name read with
+    /// the old record: as the Mac its tag names, whose Remote row is then hidden and whose
+    /// automatic remote dial is held back while it is listed, dialed pinned, and marked newKey by a
+    /// TLS answer with another key when no other row of that Mac is listed (`afterPinRefused`, as
+    /// for a refused tag-named row). A result never listed with a record reads as a plain door, as
+    /// before (`rowWord`, `homeDial`). A key listed twice is read by its first entry.
+    static func rowRecords(_ previous: [RowRecordKey: RowRecord], listed: [(key: RowRecordKey, record: RowRecord?)]) -> [RowRecordKey: RowRecord] {
+        var next: [RowRecordKey: RowRecord] = [:], seen = Set<RowRecordKey>()
+        for item in listed where seen.insert(item.key).inserted {
+            next[item.key] = item.record ?? previous[item.key]
+        }
+        return next
+    }
+
     /// The saved Mac a network or Direct row is (§7.3): the one its TXT tag names (`tagged`, the
     /// tag this device resolved), else, for a row that carries no tag at all (`carriesTag` false),
     /// the saved Mac last reached under the row's Bonjour name (`saved`: each saved Mac's ID and that
@@ -863,6 +1222,9 @@ enum DiscoveryPolicy {
     /// stranger's until its key says otherwise: its pin then fails (-9808), and nothing of this
     /// device reaches it. The price: another Mac of the same name, reached only while the saved one
     /// is not listed, cannot be tapped until the saved one is forgotten.
+    ///
+    /// The tag and whether there is one come from the record the row is read with (`rowRecords`):
+    /// its result's own, else the last one that result carried while its browser listed it.
     ///
     /// A row whose tag names no saved Mac is not one, by its name or otherwise (Noah, 2026-09-27:
     /// Sill for Mac 0.4.0 made the Mac a new key and a new recognition key, its row read the saved
@@ -921,19 +1283,29 @@ enum DiscoveryPolicy {
         /// one that has seen that Mac over TLS) dials no plain door. Nothing is dialed.
         case updateSill
 
+        /// The word says how the device reaches the Mac ("Wired", "Wi‑Fi", "Direct"), so the Mac's version goes beside it
+        /// (#496, VersionTXT.beside); never beside "Not paired" or "Update Sill".
+        var saysRoute: Bool {
+            switch self {
+            case .method(let m): return m != nil
+            case .pairsOverCable: return true
+            case .notPaired, .openDoor, .updateSill: return false
+            }
+        }
+
         /// The word at the end of the row.
         var word: String? {
             switch self {
             case .method(let m): return m?.word
-            case .notPaired, .openDoor: return "Not paired"
+            case .notPaired, .openDoor: return String(localized: "Not paired")
             case .pairsOverCable: return Method.wired.word
-            case .updateSill: return "Update Sill"
+            case .updateSill: return String(localized: "Update Sill")
             }
         }
 
         /// VoiceOver's label: "Mac mini, Wired", "Mac mini, not paired"; the name alone without a word.
         func label(name: String) -> String {
-            if self == .notPaired || self == .openDoor { return "\(name), not paired" }
+            if self == .notPaired || self == .openDoor { return String(localized: "\(name), not paired") }
             return word.map { "\(name), \($0)" } ?? name
         }
 
@@ -941,11 +1313,11 @@ enum DiscoveryPolicy {
         /// is reachable keeps the hint it had ("" but for a Direct row).
         func hint(name: String, device: String, direct: Bool) -> String {
             switch self {
-            case .method: return direct ? "Connects without a shared Wi\u{2011}Fi network" : ""
-            case .notPaired: return "Pairs with a code \(name) shows, then connects."
-            case .openDoor: return "Connects without pairing: \(name) lets any device in."
-            case .pairsOverCable: return "Pairs over the USB cable, then connects."
-            case .updateSill: return "\(name)\u{2019}s Sill is too old for this \(device)."
+            case .method: return direct ? String(localized: "Connects without a shared Wi\u{2011}Fi network") : ""
+            case .notPaired: return String(localized: "Pairs with a code \(name) shows, then connects.")
+            case .openDoor: return String(localized: "Connects without pairing: \(name) lets any device in.")
+            case .pairsOverCable: return String(localized: "Pairs over the USB cable, then connects.")
+            case .updateSill: return String(localized: "\(name)\u{2019}s Sill is too old for this \(device).")
             }
         }
     }
@@ -1029,7 +1401,7 @@ enum DiscoveryPolicy {
 
     /// The status line after a tap that dialed nothing because the Mac's Sill is too old.
     static func updateSillStatus(mac: String) -> String {
-        "\(mac) runs an older Sill. Update Sill on the Mac to connect."
+        String(localized: "\(mac) runs an older Sill. Update Sill on the Mac to connect.")
     }
 
     /// Whether this device's connection runs over the USB cable to the Mac, as this device sees it
@@ -1124,7 +1496,8 @@ enum DiscoveryPolicy {
         /// A saved Mac: every connection `sill/1`, pinned to its key.
         case saved(pin: Data)
         /// An unsaved Mac on an open door (`p=0`): the session's first connection takes any key,
-        /// and every later one pins the key that one saw (`seen`).
+        /// and every later one pins the key that one saw (`seen`), its automatic reconnect's too
+        /// (`reconnectTrust`).
         case open(seen: Data?)
 
         /// The session speaks TLS: connected at its first window list, not at `.ready`, since with
@@ -1152,9 +1525,10 @@ enum DiscoveryPolicy {
         }
     }
 
-    /// The session a tap or an automatic reconnect starts (§7.4): the trust `homeDial`'s answer
-    /// gives it; nil when that answer dials no session (the ask, a Mac too old for this build, a
-    /// reconnect that waits for a tap) or a saved Mac's pin cannot be read.
+    /// The session a tap starts (§7.4), and the automatic reconnect's but at an open door
+    /// (`reconnectTrust`): the trust `homeDial`'s answer gives it; nil when that answer dials no
+    /// session (the ask, a Mac too old for this build, a reconnect that waits for a tap) or a saved
+    /// Mac's pin cannot be read.
     static func sessionTrust(_ dial: HomeDial, savedPin: Data?) -> HomeTrust? {
         switch dial {
         case .pinned: return savedPin.map { .saved(pin: $0) }
@@ -1162,6 +1536,42 @@ enum DiscoveryPolicy {
         case .plain: return .plain
         case .ask, .updateSill, .waitForTap: return nil
         }
+    }
+
+    /// The session the automatic reconnect starts at a row (§7.4): `sessionTrust`'s, except at an
+    /// unsaved Mac on an open door (`homeDial`'s `.anyKey`), which it dials pinned to the key its
+    /// lost session saw (`seen`, `reconnectKey`). With any key there the session, and with it what
+    /// this device types and its clipboard, went with no tap to whatever took the lost Mac's
+    /// Bonjour name with `p=0` (the security scan's finding 3, 2026-10-29): the reconnect finds an
+    /// unsaved Mac by its name alone, and anyone on the network can advertise any name and any `p`.
+    /// Another key answering ends the reconnect (`homeEnd`'s `.otherKey`), and a tap connects with
+    /// any key, as a tap on an open door always has. A lost session that never saw a key (a tap's
+    /// dial that ended before its handshake) is reconnected pinned to the key this device's last
+    /// session under that name saw (`reconnectKey`'s `earlier`), and with none, as that tap was,
+    /// with any key. A saved Mac, pinned to its saved key, is unchanged. Nor is a plain door (no
+    /// `p`) under the name dialed once the lost session saw a key (`homeDial`'s `.plain`, a DEBUG
+    /// build's: Release dials none): with no key to check, whatever advertised the name without `p`
+    /// got the session, as a tap of a DEBUG build's would (the review of #255, 2026-10-29). The
+    /// reconnect looks past it, as Release does, and a tap still dials it.
+    static func reconnectTrust(_ dial: HomeDial, savedPin: Data?, seen: Data?) -> HomeTrust? {
+        if dial == .anyKey, let seen { return .open(seen: seen) }
+        if dial == .plain, seen != nil { return nil }
+        return sessionTrust(dial, savedPin: savedPin)
+    }
+
+    /// The key a lost session at home saw, which its automatic reconnect pins (`reconnectTrust`): an
+    /// open session's, once its first connection was ready (`trust(_:readyWith:)`). An open one that
+    /// never saw a key (a tap's dial that ended before its handshake) takes `earlier`, the key this
+    /// device's last session under that Bonjour name saw (StreamClient's `openKeys`): a tap clears the
+    /// reconnect and dials any key, so one tap that did not connect, as the reconnect's own words
+    /// invite while the Mac is away ("…Sill keeps trying, or tap it to try now."), left a reconnect
+    /// that took any key under that name (the review of #255, 2026-10-29). Nil for any other: a saved
+    /// Mac's (its reconnect pinned to its saved key), a plain door's, a remote session's (no home
+    /// trust), and an open one that never saw a key under a name no session of this device saw one.
+    static func reconnectKey(lost trust: HomeTrust?, earlier: Data? = nil) -> Data? {
+        if case .open(nil) = trust { return earlier }
+        if case .open(let seen?) = trust { return seen }
+        return nil
     }
 
     /// The trust once the session's first connection is ready: an open session keeps the key that
@@ -1186,6 +1596,12 @@ enum DiscoveryPolicy {
         /// rows its tag names are dialed, pinned, before any words; never a plain retry. With none
         /// left the Mac is paired again (`afterPinRefused`: SavedMac.newKey, a tap asks).
         case wrongKey
+        /// Another key answered the automatic reconnect of an unsaved Mac on an open door, pinned to
+        /// the key its lost session saw (-9808, `reconnectTrust`): another Mac under its Bonjour
+        /// name, or the same Mac with a new key, which this device cannot tell apart. The reconnect
+        /// ends with its words (`HomeCopy.otherKey`), the row reads Not paired as before, and a tap
+        /// connects with any key.
+        case otherKey
         /// Anything else: the words and the reconnect as before.
         case other
     }
@@ -1194,6 +1610,26 @@ enum DiscoveryPolicy {
     static let keyRefused: Set<Int32> = [-9825, -9829]
     /// This device's pin refused the Mac's key.
     static let pinRefused: Int32 = -9808
+
+    /// Whether a saved Mac's session that broke off at home may have been this device's key refused, the refusal lost
+    /// (2026-12-26). With TLS 1.3 the device is ready, and its hello on its way, before the Mac has judged the key; the Mac then
+    /// closes with that hello unread, which macOS answers with a reset, and a reset takes the refusal (-9825) that came just
+    /// before it along: in five of six tries on one Mac the device heard "Broken pipe" and dialed for ever, a tap too, where it
+    /// should have said that the Mac removed it. So: the pinned key answered (`ready`), then a reset, before the Mac said
+    /// anything (`listed`: its window list came). It is asked for with a connection that says nothing (`askWhyReset`), whose
+    /// refusal nothing can overtake, and never guessed: a network filter resets connections as well. At most once in
+    /// `refusalAskGap`, since the Mac backs off from a device it refuses again and again.
+    static func mayBeRefusal(trust: HomeTrust?, goodbye: String?, posix: Int32?, ready: Bool, listed: Bool,
+                             sinceAsked: TimeInterval?) -> Bool {
+        guard case .saved = trust, goodbye == nil, ready, !listed, let posix, resets.contains(posix) else { return false }
+        return sinceAsked.map { $0 >= refusalAskGap } ?? true
+    }
+
+    /// How the other end's reset reads here: on a send (EPIPE), on a read (ECONNRESET), or on both (ECONNABORTED).
+    static let resets: Set<Int32> = [EPIPE, ECONNRESET, ECONNABORTED]
+    static let refusalAskGap: TimeInterval = 30
+    /// How long the silent connection listens once it is ready: the refusal takes one round trip.
+    static let refusalAskWait: TimeInterval = 1.5
 
     static func homeEnd(trust: HomeTrust?, goodbye: String?, tls: Int32?) -> HomeEnd {
         guard let trust, trust.tls else { return .other }   // a remote session, or a plain door (no keys)
@@ -1204,7 +1640,8 @@ enum DiscoveryPolicy {
         case .saved:
             if keyRefused.contains(tls) { return .removed }
             return tls == pinRefused ? .wrongKey : .other
-        case .open:
+        case .open(let seen):
+            if seen != nil, tls == pinRefused { return .otherKey }
             return keyRefused.contains(tls) ? .pairingRequired : .other
         case .plain:
             return .other
@@ -1396,67 +1833,78 @@ enum DiscoveryPolicy {
     /// calls the Mac; `device` this device's kind ("iPad").
     enum HomeCopy {
         static func pairing(mac: String, cable: Bool) -> String {
-            cable ? "Pairing with \(mac) over the cable\u{2026}" : "Pairing with \(mac)\u{2026}"
+            cable ? String(localized: "Pairing with \(mac) over the cable\u{2026}") : String(localized: "Pairing with \(mac)\u{2026}")
         }
-        static func pairedOverCable(mac: String) -> String { "Paired with \(mac) over the cable." }
+        static func pairedOverCable(mac: String) -> String { String(localized: "Paired with \(mac) over the cable.") }
         /// The status line while the home card is up, and the card's scan line.
-        static func showing(mac: String, device: String) -> String { "\(mac) is showing a code. Point this \(device) at it." }
+        static func showing(mac: String, device: String) -> String { String(localized: "\(mac) is showing a code. Point this \(device) at it.") }
         /// The home card (§7.7): its title, a heading; its typed path's line, which is also the
         /// line it collapses to while the code has the keyboard; the viewfinder's caption, and
         /// what VoiceOver says for the viewfinder.
-        static func cardTitle(mac: String) -> String { "Pair with \(mac)" }
-        static func typeCode(mac: String) -> String { "Type the code \(mac) shows." }
-        static func viewfinderCaption(mac: String) -> String { "Point at the code on \(mac)" }
-        static func viewfinderLabel(mac: String) -> String { "Camera. Point it at the code on \(mac)." }
+        static func cardTitle(mac: String) -> String { String(localized: "Pair with \(mac)") }
+        static func typeCode(mac: String) -> String { String(localized: "Type the code \(mac) shows.") }
+        /// Under the typed path's line while the code field is not being typed in (#502, #515): a Mac nobody can
+        /// see shows its code only to the cable or to Screen Sharing with the Mac's switch on.
+        static func cantSeeScreen(mac: String, device: String) -> String {
+            String(localized: "Can\u{2019}t see \(mac)\u{2019}s screen? Connect this \(device) to it with a cable, or turn on Show the pairing window to screen sharing in Sill\u{2019}s Settings \u{203A} Devices on the Mac.")
+        }
+        static func viewfinderCaption(mac: String) -> String { String(localized: "Point at the code on \(mac)") }
+        static func viewfinderLabel(mac: String) -> String { String(localized: "Camera. Point it at the code on \(mac).") }
         /// Pair This iPad… over a session at home that needs no pairing (the Settings panel's
         /// footnote, `AwayFromHome.pairThisDevice(atHome: true)`).
         static func pairThisDeviceAtHome(mac: String, device: String) -> String {
-            "\(mac) lets devices connect without pairing. Pair this \(device) once to keep connecting if that changes, and to reach \(mac) away from home while Remote Access is on. \(mac) shows a code; scan it with this \(device)."
+            String(localized: "\(mac) lets devices connect without pairing. Pair this \(device) once to keep connecting if that changes, and to reach \(mac) away from home while Remote Access is on. \(mac) shows a code; scan it with this \(device).")
         }
         /// Pair This iPad…'s errors over a stream at home, where no row can be tapped: the Mac
         /// could not prove it knows the code; nothing answered the pairing connection. (A refused
         /// code says what the remote path's does: choose Pair iPhone or iPad… on the Mac.)
         static func proofFailedOverStream(mac: String) -> String {
-            "Pairing didn\u{2019}t finish: \(mac) couldn\u{2019}t show it knows the code."
+            String(localized: "Pairing didn\u{2019}t finish: \(mac) couldn\u{2019}t show it knows the code.")
         }
-        static func noAnswerOverStream(mac: String) -> String { "\(mac) didn\u{2019}t answer. Try again." }
+        static func noAnswerOverStream(mac: String) -> String { String(localized: "\(mac) didn\u{2019}t answer. Try again.") }
         /// Pair This iPad…'s line under its title over a session at home that speaks TLS, from the
         /// Mac's answer to its ask (`overlayLine`): asking; a code showing; none shown by itself;
         /// the Mac locked. Never "Tap": over a stream there is no row.
-        static func overlayAsking(mac: String) -> String { "Asking \(mac) for a code\u{2026}" }
-        static func overlayShowing(mac: String) -> String { "\(mac) is showing a code now." }
+        static func overlayAsking(mac: String) -> String { String(localized: "Asking \(mac) for a code\u{2026}") }
+        static func overlayShowing(mac: String) -> String { String(localized: "\(mac) is showing a code now.") }
         static func overlayOpenOnMac(mac: String) -> String {
-            "\(mac) didn\u{2019}t show a code by itself. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu."
+            String(localized: "\(mac) didn\u{2019}t show a code by itself. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu.")
         }
         static func overlayLocked(mac: String, device: String) -> String {
-            "Unlock \(mac), then choose Pair This \(device)\u{2026} again."
+            String(localized: "Unlock \(mac), then choose Pair This \(device)\u{2026} again.")
         }
         static func openOnMac(mac: String) -> String {
-            "\(mac) didn\u{2019}t show a code. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again."
+            String(localized: "\(mac) didn\u{2019}t show a code. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again.")
         }
-        static func locked(mac: String) -> String { "Unlock \(mac), then tap it again." }
-        static func removed(mac: String, device: String) -> String { "\(mac) removed this \(device). Tap it to pair again." }
+        static func locked(mac: String) -> String { String(localized: "Unlock \(mac), then tap it again.") }
+        static func removed(mac: String, device: String) -> String { String(localized: "\(mac) removed this \(device). Tap it to pair again.") }
         /// Another key answered as the saved Mac and no other row of it was left (`afterPinRefused`).
         static func newKey(mac: String, device: String) -> String {
-            "\(mac) has a new key since this \(device) paired. Tap it to pair again."
+            String(localized: "\(mac) has a new key since this \(device) paired. Tap it to pair again.")
         }
         static func pairingRequired(mac: String, device: String) -> String {
-            "\(mac) now asks devices to pair. Tap it to pair this \(device)."
+            String(localized: "\(mac) now asks devices to pair. Tap it to pair this \(device).")
+        }
+        /// Another key answered the automatic reconnect of a Mac this device was connected to
+        /// without pairing (`HomeEnd.otherKey`).
+        static func otherKey(mac: String, device: String) -> String {
+            String(localized: "\(mac) answered with another key, so this \(device) didn\u{2019}t reconnect. Tap it to connect.")
         }
         /// The home card's errors, under its field or in its place (`homeRefusal`). After a stop
         /// or a closed code the Mac keeps this device quiet (a cancel on the Mac, a stop), so the
         /// words send the person to its menu first; after an expiry a tap is enough.
         static func stopped(mac: String) -> String {
-            "\(mac) stopped pairing after too many wrong codes. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again."
+            String(localized: "\(mac) stopped pairing after too many wrong codes. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again.")
         }
-        static func expired(mac: String) -> String { "That code expired. Tap \(mac) for a new one." }
+        static func expired(mac: String) -> String { String(localized: "That code expired. Tap \(mac) for a new one.") }
         static func closed(mac: String) -> String {
-            "That code no longer works. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again."
+            String(localized: "That code no longer works. On the Mac, choose Pair iPhone or iPad\u{2026} in the Sill menu, then tap \(mac) again.")
         }
         static func proofFailed(mac: String) -> String {
-            "Pairing didn\u{2019}t finish: \(mac) couldn\u{2019}t show it knows the code. Tap it to try again."
+            String(localized: "Pairing didn\u{2019}t finish: \(mac) couldn\u{2019}t show it knows the code. Tap it to try again.")
         }
         /// Nothing answered the ask or a proof at the row (it went, or Sill quit meanwhile).
-        static func noAnswer(mac: String) -> String { "\(mac) didn\u{2019}t answer. Check that Sill is open on it, then tap it again." }
+        static func noAnswer(mac: String) -> String { String(localized: "\(mac) didn\u{2019}t answer. Check that Sill is open on it, then tap it again.") }
     }
 }
+

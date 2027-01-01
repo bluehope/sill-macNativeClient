@@ -22,22 +22,30 @@ final class PairingWindowState {
 /// taking the keyboard (`WindowPlacement.showInFront`), over a full-screen app too, so a request
 /// can never swallow a password being typed in another app.
 ///
-/// `sharingType = .none` is a best effort only (ScreenCaptureKit is reported to ignore it from
-/// macOS 15); what keeps the code off every device is the Desktop stream leaving Sill's own
-/// windows out, and the window catalog skipping them.
+/// Screen sharing (Screen Sharing, Apple Remote Desktop, VNC apps) leaves it out (`sharingType =
+/// .none`) unless Settings › Devices' "Show the pairing window to screen sharing" is on, whoever
+/// opened it (PairingWindowSharing, issue #108); a change applies at once to a window already open
+/// (`applySharing`, from the app delegate). `.none` is a best effort only (ScreenCaptureKit is
+/// reported to ignore it from macOS 15); what keeps the code off every device, whatever the switch
+/// says, is the Desktop stream leaving Sill's own windows out, and the window catalog skipping them.
 @MainActor
 final class PairDeviceWindowController: NSWindowController, NSWindowDelegate {
     private let model: AppModel
     private let state = PairingWindowState()
+    /// The notice behind the pairing window while screen sharing leaves that one out (PairingWindowSharing.noticeTitle), made
+    /// the first time it is needed.
+    private var notice: NSWindow?
 
     init(model: AppModel) {
         self.model = model
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600), styleMask: [.titled, .closable],
                               backing: .buffered, defer: true)
-        window.title = "Pair iPhone or iPad"
+        window.title = String(localized: "Pair iPhone or iPad")
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
-        window.sharingType = .none
+        // Before the window is ever on screen (`show` sets it again with its offer).
+        window.sharingType = PairingWindowSharing.pairingWindow(switchOn: model.settings.showPairingWindowToScreenSharing,
+                                                                byDevice: false).windowSharingType
         super.init(window: window)
         let host = NSHostingController(rootView: LivePairDeviceView(model: model, state: state, close: { [weak self] in self?.close() }))
         host.sizingOptions = [.preferredContentSize]
@@ -51,10 +59,12 @@ final class PairDeviceWindowController: NSWindowController, NSWindowDelegate {
     /// Shows `offer`, centred the first time: forward and key for a window the Mac's user opened,
     /// in front without the keyboard for one a device opened (a device's request arrives on a
     /// main-actor hop: this shows a window and runs no modal loop).
-    func show(_ offer: RemoteAccess.PairingOffer) {
+    /// `quietly`: a terminal asked (TerminalPairing): in front without the keyboard, as a device's ask shows.
+    func show(_ offer: RemoteAccess.PairingOffer, quietly: Bool = false) {
         guard let window else { return }
         let wasVisible = window.isVisible
         state.offer = offer
+        applySharing()
         if !wasVisible { window.center() }
         if offer.byDevice {
             WindowPlacement.showInFront(window)
@@ -66,13 +76,63 @@ final class PairDeviceWindowController: NSWindowController, NSWindowDelegate {
                                      userInfo: [.announcement: PairDeviceView.askedLine(offer),
                                                 .priority: NSAccessibilityPriorityLevel.high.rawValue])
             }
+        } else if quietly {
+            WindowPlacement.showInFront(window)
         } else {
             WindowPlacement.bringForward(window)
         }
+        placeNotice()
+        print(PairingWindowSharing.shownLine(switchOn: model.settings.showPairingWindowToScreenSharing,
+                                             screen: window.screen.map { SafeText.label($0.localizedName) }))
     }
 
     /// The window shows a code or a pairing's outcome.
     var isShowing: Bool { window?.isVisible == true && state.offer != nil }
+
+    /// Settings › Devices' "Show the pairing window to screen sharing" on the window, for its offer:
+    /// as each offer shows, and at once when the switch changes (an open window follows it).
+    func applySharing() {
+        window?.sharingType = sharing.windowSharingType
+        placeNotice()
+    }
+
+    private var sharing: PairingWindowSharing {
+        PairingWindowSharing.pairingWindow(switchOn: model.settings.showPairingWindowToScreenSharing, byDevice: state.offer?.byDevice ?? false)
+    }
+
+    /// The notice behind the pairing window, where that one is now, while it is up and screen sharing leaves it out; else none.
+    /// Its child, so it moves, changes Space and comes forward with it. It takes no click: one from afar lands on the
+    /// pairing window, which is there. VoiceOver, at this Mac, never reads it.
+    private func placeNotice() {
+        guard let window else { return }
+        guard PairingWindowSharing.noticeShows(windowUp: window.isVisible && state.offer != nil, sharing: sharing) else {
+            if let notice {
+                window.removeChildWindow(notice)
+                notice.orderOut(nil)
+            }
+            return
+        }
+        let notice = self.notice ?? Self.makeNotice()
+        self.notice = notice
+        notice.setFrame(PairingWindowSharing.noticeFrame(behind: window.frame), display: true)
+        if notice.parent == nil { window.addChildWindow(notice, ordered: .below) }
+    }
+
+    private static func makeNotice() -> NSWindow {
+        let notice = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        notice.isReleasedWhenClosed = false
+        notice.ignoresMouseEvents = true
+        notice.hasShadow = false
+        notice.animationBehavior = .none
+        notice.isExcludedFromWindowsMenu = true
+        notice.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+        notice.contentView = NSHostingView(rootView: PairingNoticeView())
+        notice.setAccessibilityElement(false)
+        notice.setAccessibilityHidden(true)
+        return notice
+    }
+
+    func windowDidResize(_ notification: Notification) { placeNotice() }
 
     /// The menu's "‹device› Wants to Pair" while its window is up: forward and key (a click in the
     /// menu, so activating Sill is what the user asked for).
@@ -84,6 +144,23 @@ final class PairDeviceWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         model.cancelPairing()      // a no-op once the code was used, expired or stopped
         state.offer = nil
+        placeNotice()
+    }
+}
+
+/// What screen sharing shows in the pairing window's place (PairingWindowSharing.noticeTitle).
+struct PairingNoticeView: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(PairingWindowSharing.noticeTitle).font(.title2.weight(.semibold))
+            Text(PairingWindowSharing.noticeLine).font(.title3)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .accessibilityHidden(true)
     }
 }
 
@@ -144,8 +221,8 @@ struct PairDeviceView: View {
             // A device-opened window is the home door's: the remote door's state is not its own.
             if offer.byDevice { return .waiting(triesLeft: triesLeft, wrongFrom: wrongFrom) }
             switch status.listener {
-            case .portInUse(let p): return .doorDown("Can’t pair while port \(p) is in use.")
-            case .failed: return .doorDown("Can’t pair: remote access couldn’t start. Sill tries again every 30 seconds.")
+            case .portInUse(let p): return .doorDown(String(localized: "Can’t pair while port \(String(p)) is in use."))
+            case .failed: return .doorDown(String(localized: "Can’t pair: remote access couldn’t start. Sill tries again every 30 seconds."))
             case .off, .listening: return .waiting(triesLeft: triesLeft, wrongFrom: wrongFrom)
             }
         case .paired(let name): return .paired(name)
@@ -223,7 +300,7 @@ struct PairDeviceView: View {
                 }
                 countdown
                 if let wrongFrom {
-                    Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
+                    Label(Self.wrongCodeLine(from: wrongFrom, triesLeft: triesLeft),
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
@@ -261,7 +338,7 @@ struct PairDeviceView: View {
                 }
                 countdown
                 if let wrongFrom {
-                    Label("A wrong code came from \(wrongFrom). \(triesLeft) tr\(triesLeft == 1 ? "y" : "ies") left.",
+                    Label(Self.wrongCodeLine(from: wrongFrom, triesLeft: triesLeft),
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
@@ -297,12 +374,22 @@ struct PairDeviceView: View {
     /// A window a device opened: its first line, "iPad (iPad14,1) on this network asked to pair.",
     /// which VoiceOver also announces as it comes up (PairDeviceWindowController.show).
     static func askedLine(_ offer: RemoteAccess.PairingOffer) -> String {
-        "\(offer.requestedBy ?? "A device") \(offer.askedFrom ?? "on this network") asked to pair."
+        let who = offer.requestedBy ?? String(localized: "A device")
+        let from = offer.askedFrom ?? String(localized: "on this network")
+        return String(localized: "\(who) \(from) asked to pair.")
+    }
+
+    /// "A wrong code came from ‹address›. 2 tries left.": one whole sentence for one try, another
+    /// for more.
+    static func wrongCodeLine(from: String, triesLeft: Int) -> String {
+        triesLeft == 1
+            ? String(localized: "A wrong code came from \(from). 1 try left.")
+            : String(localized: "A wrong code came from \(from). \(triesLeft) tries left.")
     }
 
     static func countdown(until end: Date, now: Date) -> String {
         let left = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
-        return "Works once, for the next \(left / 60):\(String(format: "%02d", left % 60))."
+        return String(localized: "Works once, for the next \(left / 60):\(String(format: "%02d", left % 60)).")
     }
 
     /// What to type on the device: Tailscale's name with its IPv4 under it, else a Tailscale IP,
@@ -376,7 +463,7 @@ final class CableNoticeWindowController: NSWindowController, NSWindowDelegate {
         self.model = model
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 160), styleMask: [.titled, .closable],
                               backing: .buffered, defer: true)
-        window.title = "Paired over the USB Cable"
+        window.title = String(localized: "Paired over the USB Cable")
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
         super.init(window: window)
@@ -440,7 +527,7 @@ struct CableNoticeView: View {
 
     static let showsFor: Duration = .seconds(10)
 
-    static func firstLine(_ name: String) -> String { "\(name) is paired with this Mac." }
+    static func firstLine(_ name: String) -> String { String(localized: "\(name) is paired with this Mac.") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -457,7 +544,7 @@ struct CableNoticeView: View {
                 Text("It paired by itself over the USB cable, and can connect over Wi\u{2011}Fi and nearby from now on too.")
                     .fixedSize(horizontal: false, vertical: true)
                 if let removeProblem {
-                    Warning("\(name) is still paired: Sill couldn’t update the keychain (\(withoutFullStop(removeProblem))). Try again.")
+                    Warning(String(localized: "\(name) is still paired: Sill couldn’t update the keychain (\(withoutFullStop(removeProblem))). Try again."))
                 }
             }
             HStack {

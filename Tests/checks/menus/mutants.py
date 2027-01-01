@@ -6,12 +6,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PATHS = {
     "StreamMessage.swift": "Sources/StreamProtocol/StreamMessage.swift",
     "MacMenu.swift": "Sources/StreamProtocol/MacMenu.swift",
+    "AccessibilityPlace.swift": "Sources/SillHost/AccessibilityPlace.swift",
     "MenuFormat.swift": "Sources/SillHost/MenuFormat.swift",
     "MenuPolicy.swift": "Sources/SillHost/MenuPolicy.swift",
 }
 MUTANTS = [
     # The wire (MacMenu.swift, StreamMessage.swift)
-    ("the fetch at 43", "StreamMessage.swift", "case fetchMenu = 27", "case fetchMenu = 43"),
+    # A number no plan will take (250 to 254), so the next kind moves no mutant (docs/audio-plan.md §3.1).
+    ("the fetch at 250", "StreamMessage.swift", "case fetchMenu = 27", "case fetchMenu = 250"),
     ("stale set from pressed", "MacMenu.swift", "self.pressed = pressed; self.stale = stale", "self.pressed = pressed; self.stale = pressed"),
     ("a press's token dropped", "MacMenu.swift", "own titles.\n    public var title: String?\n    public var token: Int?\n\n    public init(version: Int? = nil, id: String? = nil, title: String? = nil, token: Int? = nil) {\n        self.version = version; self.id = id; self.title = title; self.token = token",
      "own titles.\n    public var title: String?\n    public var token: Int?\n\n    public init(version: Int? = nil, id: String? = nil, title: String? = nil, token: Int? = nil) {\n        self.version = version; self.id = id; self.title = title; self.token = nil"),
@@ -75,6 +77,12 @@ MUTANTS = [
     ("title(of:) from the menu above", "MenuPolicy.swift", "return byMenu[String(id[..<dot])]?[index]", "return byMenu[id]?[index]"),
     ("an item found again taken for the kept one", "MenuPolicy.swift", "return elementValid ? .press : .pressFound", "return .press"),
     ("the log's app not cleaned", "MenuPolicy.swift", "var parts = [SafeText.label(app)]", "var parts = [app]"),
+    # Where System Settings keeps Accessibility (AccessibilityPlace.swift)
+    ("macOS 27.3 at 27.0's place", "AccessibilityPlace.swift", "(27, 3)", "(27, 4)"),
+    ("macOS 27.2 at 27.3's place", "AccessibilityPlace.swift", "(27, 3)", "(27, 2)"),
+    ("macOS 26 at 27.0's place", "AccessibilityPlace.swift", "(27, 0)", "(26, 0)"),
+    ("a hint up to macOS 26", "AccessibilityPlace.swift", "case .accessibility: nil", 'case .accessibility: ""'),
+    ("the note always at Accessibility", "MenuPolicy.swift", "(\\(place.path)).", "(\\(AccessibilityPlace.accessibility.path))."),
 ]
 caught = 0
 for name, file, old, new in MUTANTS:

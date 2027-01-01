@@ -49,6 +49,14 @@ check("displayMethod: with the QR code, with a code, over the USB cable",
 check("displayMethod: a method this build does not know names none", PairedDevice(fingerprint: fpA, name: "", model: nil, pairedAt: 0, method: "icloud").displayMethod == nil)
 check("the method strings: qr, code, cable", PairRequest.qr == "qr" && PairRequest.code == "code" && PairResult.cable == "cable")
 
+// The post-quantum pin (docs/post-quantum-plan.md, step 3): left out until there is one, dropped by an older Sill, gone with a new pairing.
+let quantumPin = Base64URL.encode(Data(repeating: 0x51, count: 32))
+var pinned = viaCable; pinned.quantumPin = quantumPin
+check("trust list: a device that proved no post-quantum key encodes without the key", !viaCableJSON.contains("quantumPin"))
+check("trust list: the post-quantum pin, round trip", sorted([pinned]).contains("\"quantumPin\":\"\(quantumPin)\"")
+      && (try? JSONDecoder().decode([PairedDevice].self, from: Data(sorted([pinned]).utf8))) == [pinned])
+check("trust list: an older Sill.app reads a list with it", (try? JSONDecoder().decode([OldPairedDevice].self, from: Data(sorted([pinned]).utf8)))?.first?.fingerprint == fpA)
+
 // MARK: SavedMac
 
 let fp = Data((0..<32).map { UInt8($0) })
@@ -80,6 +88,8 @@ fresh.method = "code"
 let afterRemoved = SavedMacs.adding(fresh, to: [seen])
 check("adding: a new pairing with a Mac seen over TLS keeps homeTLS", afterRemoved.count == 1 && afterRemoved[0].homeTLS == true)
 check("adding: a new pairing clears revoked", afterRemoved[0].revoked == nil && afterRemoved[0].method == "code")
+check("the first-time setup's answer: a record from before decodes, and it round-trips", macs[0].setupSettled == nil && { var m = macs[0]; m.setupSettled = true; return SavedMacs.decode(SavedMacs.encode([m])).first?.setupSettled == true }())
+check("adding: a new pairing with a Mac that answered it keeps that", { var m = macs[0]; m.setupSettled = true; return SavedMacs.adding(fresh, to: [m]).first?.setupSettled == true && SavedMacs.adding(fresh, to: [macs[0]]).first?.setupSettled == nil }())
 var freshTLS = fresh; freshTLS.homeTLS = true
 check("adding: a new record's own homeTLS stays", SavedMacs.adding(freshTLS, to: [macs[0]])[0].homeTLS == true)
 check("adding: nothing seen, nothing kept", SavedMacs.adding(fresh, to: [macs[0]])[0].homeTLS == nil)
@@ -155,6 +165,50 @@ if let keyM = RemoteKey.generate(), let mac = HostIdentity(privateKey: keyM, rec
 } else {
     check("require pairing: two P-256 keys and their identities", false)
 }
+
+// MARK: #140: a record paired at the home door keeps the scanned code's addresses and port until a kind 18
+
+// As savePairedAtHome makes it: no addresses, the default port, no kind 18 taken yet.
+var homeOnly = macs[0]
+homeOnly.addresses = []
+homeOnly.remotePort = 7455
+homeOnly.infoIssuedAt = 0
+let linkAddrs = [MacAddress(host: "100.64.1.2", kind: MacAddress.vpn, via: "Tailscale"),
+                 MacAddress(host: "169.254.1.1", kind: MacAddress.lan, via: "en0")]
+let withLink = SavedMacs.applyingLink(linkAddrs, port: 8455, to: homeOnly, allowLoopback: false)
+check("applyingLink: a record paired at home takes the link's addresses, link-local ones left out, and its port (#140)",
+      withLink.addresses == [MacAddress(host: "100.64.1.2", kind: MacAddress.vpn, via: "Tailscale")]
+      && withLink.remotePort == 8455)
+check("applyingLink: everything else on the record is as it was", { var w = withLink; w.addresses = []; w.remotePort = 7455; return w == homeOnly }())
+let portOnly = SavedMacs.applyingLink([MacAddress(host: "fe80::1", kind: MacAddress.lan, via: "en0")], port: 8455, to: homeOnly, allowLoopback: false)
+check("applyingLink: a link whose addresses are all left out still gives its port (a window a device's ask opened lists none)",
+      portOnly.addresses.isEmpty && portOnly.remotePort == 8455)
+var keptHome = homeOnly
+keptHome.addresses = [MacAddress(host: "192.168.1.20", kind: MacAddress.lan, via: "Wi-Fi")]
+check("applyingLink: a link with no address worth keeping leaves the record's own", SavedMacs.applyingLink(
+      [MacAddress(host: "fe80::1", kind: MacAddress.lan, via: "en0")], port: 8455, to: keptHome, allowLoopback: false).addresses == keptHome.addresses)
+check("applyingLink: a port out of range is not taken",
+      SavedMacs.applyingLink(linkAddrs, port: 0, to: homeOnly, allowLoopback: false).remotePort == 7455
+      && SavedMacs.applyingLink(linkAddrs, port: 65536, to: homeOnly, allowLoopback: false).remotePort == 7455)
+let keptKind18 = SavedMacs.applyingLink(linkAddrs, port: 8455, to: macs[0], allowLoopback: false)
+check("applyingLink: a record a verified kind 18 refreshed keeps the Mac's addresses and port (#140)",
+      keptKind18 == macs[0] && macs[0].remotePort != 8455)
+var refreshedEmpty = macs[0]
+refreshedEmpty.addresses = []
+check("applyingLink: also when that kind 18 listed no addresses (Remote Access off): the Mac's word stands",
+      SavedMacs.applyingLink(linkAddrs, port: 8455, to: refreshedEmpty, allowLoopback: false) == refreshedEmpty)
+
+// The Mac's post-quantum pin: taken once, kept by a kind 18, gone with a new pairing.
+let quantumKeyFP = Data(repeating: 0x61, count: 32)
+let pinnedMacs = SavedMacs.pinningQuantum(quantumKeyFP, on: macs[0].macID, in: [macs[0]])
+check("pinningQuantum: the first proof's key is pinned", pinnedMacs?.first?.quantumPin == Base64URL.encode(quantumKeyFP))
+check("pinningQuantum: never over a pin", SavedMacs.pinningQuantum(Data(repeating: 0x62, count: 32), on: macs[0].macID, in: pinnedMacs!) == nil)
+check("pinningQuantum: not for a Mac that is not saved, nor a short one", SavedMacs.pinningQuantum(quantumKeyFP, on: "NOBODY", in: [macs[0]]) == nil
+      && SavedMacs.pinningQuantum(quantumKeyFP.dropLast(), on: macs[0].macID, in: [macs[0]]) == nil)
+check("pinningQuantum: a record that proved none encodes without the key", !SavedMacs.encode([macs[0]]).contains("quantumPin"))
+check("pinningQuantum: round trip", SavedMacs.decode(SavedMacs.encode(pinnedMacs!)) == pinnedMacs)
+check("adding: a new pairing takes the Mac's post-quantum key afresh", SavedMacs.adding(fresh, to: SavedMacs.pinningQuantum(quantumKeyFP, on: fresh.macID, in: [fresh])!)
+      .first { $0.macID == fresh.macID }?.quantumPin == nil)
 
 print(fails == 0 ? "ALL PASS (\(passes))" : "\(fails) FAIL, \(passes) pass")
 if fails > 0 { exit(1) }

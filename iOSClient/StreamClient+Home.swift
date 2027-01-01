@@ -2,9 +2,7 @@ import Foundation
 import Network
 import Security
 import CryptoKit
-#if canImport(UIKit)
 import UIKit
-#endif
 import StreamProtocol
 
 // Pairing at home on the device (docs/home-pairing-plan.md §7): the one TLS builder every
@@ -54,6 +52,15 @@ enum DeviceTLS {
         let params = RemoteTLS.parameters(tls: options(identity: identity, alpn: alpn, pin: pin, queue: queue, onPinRefused: onPinRefused),
                                           tcp: tcp, peerToPeer: peerToPeer)
         if ipv6Only, let ip = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options { ip.version = .v6 }
+        return observe(params, route: "home")
+    }
+
+    /// The observer below TLS (TLSGroupObserver; docs/post-quantum-plan.md, step 1): one line in this
+    /// device's log per connection saying which key-exchange group its TLS and the Mac's agreed on,
+    /// what this device offered, and the hellos' sizes. It reads the two hellos in plain and steps
+    /// aside; it never refuses a connection. `route`: "home" or "remote", the line's first word.
+    static func observe(_ params: NWParameters, route: String) -> NWParameters {
+        TLSGroupObserver.add(to: params) { o, _ in print("\(route): \(TLSHello.logLine(o))") }
         return params
     }
 
@@ -103,6 +110,8 @@ final class HomeDialer {
         var fallback: NWEndpoint? = nil
         /// A Direct row.
         var peerToPeer = false
+        /// `endpoint` is the row's wired interface and nothing else will do: the device's own ask over the cable.
+        var cableOnly = false
         /// The row (FoundMac.id) it dials; nil for an address or the session's own connection.
         var row: String? = nil
         /// What the DEBUG console calls it.
@@ -171,7 +180,7 @@ final class HomeDialer {
         guard index < targets.count else { finish(); return }
         onFallback = false
         let t = targets[index]
-        dial(t.endpoint, ipv6Only: t.fallback != nil,
+        dial(t.endpoint, ipv6Only: t.fallback != nil || t.cableOnly,
              wait: t.fallback != nil ? DiscoveryPolicy.wiredWait : Double(RemoteTLS.dialTimeout) + 2)
     }
 
@@ -253,6 +262,8 @@ struct HomeAsk: Equatable {
         case asking
         /// The Mac shows its code: scan it or type it (`StreamClient.pairHome`).
         case shown
+        /// Over the USB cable: the Mac asks its person, or will once it is unlocked (CableAskPolicy).
+        case waiting(locked: Bool)
     }
 
     /// Where the ask goes: the row as a tap dials it (its wired interface first), or an address
@@ -279,6 +290,13 @@ struct HomeAsk: Equatable {
     var askedKey: Data?
     var answered: NWEndpoint?
     var claimedCable = false
+    /// The row's Mac asks its person before it pairs over the cable (`c`, CableTXT), so the ask waits for the answer.
+    var asks = false
+    /// Nobody tapped: this device asked as it was plugged in (CableAskPolicy.PlugIn). A tap on the row while the Mac asks
+    /// makes it that tap's.
+    var plugged = false
+
+    var isWaiting: Bool { if case .waiting = phase { return true }; return false }
 }
 
 extension StreamClient {
@@ -319,15 +337,22 @@ extension StreamClient {
                               onPinRefused: onPinRefused)
     }
 
-    /// A browse result's home door, from its TXT record's `p` (HomeDoorTXT, entry by entry: a bare
-    /// `p` reads as "1"), as DiscoveryPolicy spells it.
-    static func door(of result: NWBrowser.Result) -> DiscoveryPolicy.HomeDoor {
-        guard case .bonjour(let txt) = result.metadata else { return .plain }
+    /// A browse result's TXT record as its row reads it, as DiscoveryPolicy spells it: its recognition
+    /// tag (`r`) and its home door (`p`, HomeDoorTXT entry by entry: a bare `p` reads as "1"). Nil
+    /// when the result carries none: metadata other than `.bonjour`, or a record without an entry (an
+    /// empty TXT record, one zero byte on the wire, reads so). DiscoveryPolicy.rowRecords then keeps
+    /// the last record that result carried while its browser listed it: with the USB cable pulled,
+    /// iPadOS listed the Mac on its other interfaces with none (Noah's iPad, 2026-10-27).
+    static func record(of result: NWBrowser.Result) -> DiscoveryPolicy.RowRecord? {
+        guard case .bonjour(let txt) = result.metadata, !txt.isEmpty else { return nil }
+        let door: DiscoveryPolicy.HomeDoor
         switch HomeDoorTXT.door(txt) {
-        case .plain: return .plain
-        case .pairingRequired: return .pairingRequired
-        case .open: return .open
+        case .plain: door = .plain
+        case .pairingRequired: door = .pairingRequired
+        case .open: door = .open
         }
+        return DiscoveryPolicy.RowRecord(tag: txt[RecognitionTag.txtKey], door: door, version: VersionTXT.shown(txt[VersionTXT.key]),
+                                         ethernet: txt[EthernetTXT.key], cableAsks: CableTXT.reads(txt[CableTXT.key]))
     }
 
     // MARK: The session gate over TLS
@@ -346,9 +371,12 @@ extension StreamClient {
         print("home: connected to \(hostName) over TLS, \(s.macID != nil ? "a saved Mac" : "an open door")")
         #endif
         markConnected(endpoint: s.endpoint, name: hostName)
-        if let id = s.macID, let next = SavedMacs.seenOverTLS([id], in: savedMacs) {
-            savedMacs = next
-            persistSavedMacs()
+        if let id = s.macID {
+            let seen = SavedMacs.seenOverTLS([id], in: savedMacs) ?? savedMacs
+            if let next = SavedMacs.used(id, at: Date(), in: seen) {
+                savedMacs = next
+                persistSavedMacs()
+            }
         }
         #if DEBUG
         // `-SillOverlayCode <digits>`: Pair This iPad… as the overlay runs it, once, on this session
@@ -376,12 +404,13 @@ extension StreamClient {
     }
 
     /// How a session at home over TLS ended (§7.6, DiscoveryPolicy.homeEnd): the Mac removed this
-    /// device, now asks devices to pair, or another key answered as the saved Mac. True when it
-    /// said the words and chose what follows (never the ordinary reconnect); false for every other
-    /// end, which `sessionEnded` words as before. A saved Mac whose pin failed has its other rows
-    /// dialed first, pinned: a stranger replaying its tag makes a row that looks like it, and the
-    /// words would tell the user to forget the real Mac. A row the reconnect took by its Bonjour
-    /// name alone is skipped from then on, without those words. Main thread.
+    /// device, now asks devices to pair, or another key answered as the saved Mac, or at the
+    /// reconnect of an unsaved one on an open door. True when it said the words and chose what
+    /// follows (never the ordinary reconnect); false for every other end, which `sessionEnded`
+    /// words as before. A saved Mac whose pin failed has its other rows dialed first, pinned: a
+    /// stranger replaying its tag makes a row that looks like it, and the words would tell the user
+    /// to forget the real Mac. A row the reconnect took by its Bonjour name alone is skipped from
+    /// then on, without those words. Main thread.
     func homeSessionEnded(_ s: Session?, error: NWError?, goodbye: String?) -> Bool {
         guard let s, !s.route.isRemote else { return false }
         let end = DiscoveryPolicy.homeEnd(trust: s.home, goodbye: goodbye, tls: error.flatMap { RemoteTLS.status(of: $0) })
@@ -401,9 +430,17 @@ extension StreamClient {
                 savedMacs = next
                 persistSavedMacs()
             }
-            endAtHome(DiscoveryPolicy.HomeCopy.removed(mac: name, device: Self.deviceWord))
+            // Removed while plugged in: this device doesn't ask again by itself until the next plug-in.
+            cablePlugIn.spend(macs.filter(\.onCable).map(\.id))
+            endAtHome(self.goodbye.flatMap(GoodbyePolicy.message) ?? DiscoveryPolicy.HomeCopy.removed(mac: name, device: Self.deviceWord))
         case .pairingRequired:
             endAtHome(DiscoveryPolicy.HomeCopy.pairingRequired(mac: name, device: Self.deviceWord))
+        case .otherKey:
+            // The reconnect of a Mac this device was connected to without pairing, pinned to the key
+            // that session saw (DiscoveryPolicy.reconnectTrust), met another: whatever now answers
+            // under its name is not dialed again by itself. The reconnect ends; its row reads Not
+            // paired, and a tap connects with any key, as a tap there always has.
+            endAtHome(DiscoveryPolicy.HomeCopy.otherKey(mac: name, device: Self.deviceWord))
         case .wrongKey:
             let tried = s.row.map { $0.tried + [$0.id] } ?? []
             guard let mac = saved, let pin = mac.fingerprintData else {
@@ -436,6 +473,71 @@ extension StreamClient {
         return true
     }
 
+    /// A saved Mac's connection was reset before the Mac said a word (DiscoveryPolicy.mayBeRefusal): one more, pinned to the same
+    /// key, on which this device says nothing, so that a refusal of its key arrives whole. Refused, the Mac removed this device: it is
+    /// revoked and the words are said as for any other (`homeSessionEnded`), whatever the reconnect was doing meanwhile. Anything
+    /// else (a byte of the Mac's, no answer, another error) changes nothing, and the reconnect goes on. Main thread.
+    func askWhyReset(_ s: Session?, error: NWError?, goodbye: String?, ready: Bool) {
+        var posix: Int32?
+        if case .posix(let code)? = error { posix = code.rawValue }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let s, !s.route.isRemote, refusalAsk == nil, let endpoint = s.endpoint, let trust = s.home, let id = s.macID,
+              DiscoveryPolicy.mayBeRefusal(trust: trust, goodbye: goodbye, posix: posix, ready: ready, listed: connected,
+                                           sinceAsked: refusalAskedAt.map { now - $0 }),
+              let params = sessionParameters(trust, peerToPeer: s.route == .direct) else { return }
+        #if DEBUG
+        print("home: reset before a word; asking \(hostName) why, silently")
+        #endif
+        let c = NWConnection(to: endpoint, using: params)
+        refusalAsk = c
+        refusalAskedAt = now
+        let end: (NWError?) -> Void = { [weak self] error in
+            DispatchQueue.main.async {
+                guard let self, self.refusalAsk === c else { return }
+                self.refusalAsk = nil
+                c.stateUpdateHandler = nil
+                c.cancel()
+                guard DiscoveryPolicy.homeEnd(trust: trust, goodbye: nil, tls: error.flatMap { RemoteTLS.status(of: $0) }) == .removed
+                else { return }
+                self.removedWhileAway(id, trust: trust)
+            }
+        }
+        var answered = false      // on `queue`; before the Mac's key has answered, no refusal is the Mac's
+        c.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .ready:
+                answered = true
+                c.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, error in end(error) }
+                self?.queue.asyncAfter(deadline: .now() + DiscoveryPolicy.refusalAskWait) { end(nil) }
+            case .waiting(let error), .failed(let error): end(answered ? error : nil)
+            case .cancelled: end(nil)
+            default: break
+            }
+        }
+        c.start(queue: queue)
+        // Never ready (the Mac gone meanwhile): let go, as the reconnect's own dials are.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.reconnectDialWait) { end(nil) }
+    }
+
+    /// The Mac `id` refused this device's key on the silent connection: revoked, unless it was paired again meanwhile. The session
+    /// or the reconnect that is that Mac's ends with the words; another Mac's is left alone. Main thread.
+    private func removedWhileAway(_ id: String, trust: DiscoveryPolicy.HomeTrust) {
+        guard let mac = savedMac(id), DiscoveryPolicy.removalRevokes(remote: false, trust: trust, savedKey: mac.fingerprintData),
+              let next = SavedMacs.revoking(id, in: savedMacs) else { return }
+        #if DEBUG
+        print("home: \(id) refused this device's key; the reset had hidden it")
+        #endif
+        savedMacs = next
+        persistSavedMacs()
+        guard !connected, session.map({ $0.macID == id }) ?? (reconnect?.macID == id) else { updateDiscovery(); return }
+        let words = DiscoveryPolicy.HomeCopy.removed(mac: displayName(id), device: Self.deviceWord)
+        let dial = connection
+        connection = nil          // its close is a stale callback from here
+        dial?.cancel()
+        cancelRemoteDial()
+        endAtHome(words)
+    }
+
     /// SavedMac.newKey on `id`, written, the rows read again.
     func markNewKey(_ id: String) {
         #if DEBUG
@@ -447,7 +549,7 @@ extension StreamClient {
         }
     }
 
-    private func endAtHome(_ words: String) {
+    func endAtHome(_ words: String) {
         reconnect = nil
         tearDown(status: words)
         updateDiscovery()
@@ -471,8 +573,48 @@ extension StreamClient {
         let wired = wiredDial(for: mac)
         let target = HomeDialer.Target(endpoint: wired?.endpoint ?? endpoint, fallback: wired != nil ? endpoint : nil,
                                        peerToPeer: mac.direct, row: mac.id, label: wired?.via ?? mac.name)
+        if mac.onCable { cablePlugIn.spend([mac.id]) }
         startAsk(HomeAsk(target: target, name: mac.name, cableRow: mac.homeWord == .pairsOverCable, savedID: savedID,
-                         tagNamed: tagNamed, tried: tried, replaces: replaces))
+                         tagNamed: tagNamed, tried: tried, replaces: replaces, asks: mac.cableAsks))
+    }
+
+    /// Plugged into a Mac that asks its person before it pairs, with nothing else under way here: this device asks once by
+    /// itself (CableAskPolicy.PlugIn), over the cable alone, so the question is on the Mac without a tap. Main thread.
+    func askIfPluggedIn() {
+        let idle = !connected && connection == nil && homeAsk == nil && homeDialer == nil && pairing == .idle && reconnect == nil
+            && remoteDial == nil && pairingDial == nil && pendingLink == nil && quickOpening?.dialled != false && !appInBackground && windowPlace == .shown
+        let rows = macs.filter { $0.route == .network }.map { mac -> CableAskPolicy.PlugIn.Row in
+            var asks = mac.cableAsks && mac.homeWord == .pairsOverCable && mac.savedID.flatMap { savedMac($0) }?.newKey != true
+            if asks, case .ask = homeDecision(mac, macID: mac.savedID, tap: true) {} else { asks = false }
+            return CableAskPolicy.PlugIn.Row(id: mac.id, cable: mac.onCable, asks: asks)
+        }
+        guard let id = cablePlugIn.look(rows, idle: idle), let mac = macs.first(where: { $0.id == id }), let wired = wiredDial(for: mac) else { return }
+        startAsk(HomeAsk(target: HomeDialer.Target(endpoint: wired.endpoint, cableOnly: true, row: mac.id, label: wired.via), name: mac.name, cableRow: true,
+                         savedID: mac.savedID, tagNamed: mac.macID != nil, asks: true, plugged: true))
+    }
+
+    /// The ask is over with nothing to say: the idle status line again, if the ask's own was up. Main thread.
+    private func quietAsk() {
+        homeAsk = nil
+        guard statusKind == .homeAsk else { return }
+        setStatus(Self.lookingOnNetwork, kind: .searchingNetwork)
+        updateDiscovery()
+    }
+
+    /// The Mac asks its person: the row stays lit and the line says what they have to do, until the last answer
+    /// (`asked`). Main thread.
+    private func askWaits(locked: Bool, winner w: HomeDialer.Winner) {
+        guard var ask = homeAsk else { return }
+        ask.phase = .waiting(locked: locked)
+        ask.askedKey = w.fingerprint
+        ask.answered = w.endpoint
+        ask.claimedCable = true
+        homeAsk = ask
+        cableWait = w.connection
+        setStatus(CableAskPolicy.Copy.waiting(mac: ask.name, device: Self.deviceWord, locked: locked), kind: .homeAsk)
+        #if DEBUG
+        print("home: \(ask.name) asks its person\(locked ? " once it is unlocked" : "")")
+        #endif
     }
 
     func startAsk(_ start: HomeAsk, busyRetried: Bool = false) {
@@ -481,6 +623,8 @@ extension StreamClient {
         pairingDial?.cancel()
         pairingDial = nil
         cancelRemoteDial()
+        cableWait?.cancel()
+        cableWait = nil
         if let old = connection, !connected {      // a session connection still coming up
             connection = nil
             old.cancel()
@@ -492,23 +636,39 @@ extension StreamClient {
         ask.phase = .asking
         homeAsk = ask
         if pairing != .idle { pairing = .idle }
-        hostName = ask.name
-        status = DiscoveryPolicy.HomeCopy.pairing(mac: ask.name, cable: ask.cableRow)
+        if !ask.plugged {
+            hostName = ask.name
+            setStatus(DiscoveryPolicy.HomeCopy.pairing(mac: ask.name, cable: ask.cableRow), kind: .homeAsk)
+        }
         let pin = ask.savedID.flatMap { savedMac($0)?.fingerprintData }
         #if DEBUG
-        print("home: asking \(ask.name) to pair at \(ask.target.label)\(pin != nil ? ", pinned to its saved key" : "")")
+        print("home: asking \(ask.name) to pair at \(ask.target.label)\(ask.plugged ? " as it was plugged in" : "")\(pin != nil ? ", pinned to its saved key" : "")")
         #endif
         let dialer = HomeDialer(targets: [ask.target], pin: pin, identity: identity, queue: queue)
         homeDialer = dialer
-        let deviceName = ClientPlatform.deviceName
+        let deviceName = ClientStatsReporter.plainDeviceName
         dialer.onWinner = { [weak self, weak dialer] w in
             guard let self, let dialer else { w.connection.cancel(); return }
             let check = self.cableCheck(w.connection)
             #if DEBUG
             print("home: \(check.console)")
             #endif
+            if ask.plugged, !check.cable {      // asked by itself over the cable or not at all
+                w.connection.cancel()
+                DispatchQueue.main.async {
+                    guard self.homeDialer === dialer, self.pairingAttempt == attempt, self.homeAsk != nil else { return }
+                    self.homeDialer = nil
+                    self.quietAsk()
+                }
+                return
+            }
             self.homeExchange(w, identity: identity, deviceName: deviceName, method: PairRequest.ask, cable: check.cable ? true : nil,
-                              key: nil) { outcome in
+                              waits: check.cable && ask.asks, plugged: ask.plugged, onWaiting: { locked in
+                DispatchQueue.main.async {
+                    guard self.homeDialer === dialer, self.pairingAttempt == attempt else { return }
+                    self.askWaits(locked: locked, winner: w)
+                }
+            }, key: nil) { outcome in
                 DispatchQueue.main.async {
                     guard self.homeDialer === dialer, self.pairingAttempt == attempt else {
                         // Cancelled while the ask was on its way, and the Mac showed a code for it
@@ -520,6 +680,7 @@ extension StreamClient {
                         return
                     }
                     self.homeDialer = nil
+                    self.cableWait = nil
                     self.asked(outcome, winner: w, claimed: check.cable, busyRetried: busyRetried)
                 }
             }
@@ -538,8 +699,23 @@ extension StreamClient {
     private func asked(_ outcome: HomeExchange, winner w: HomeDialer.Winner, claimed: Bool, busyRetried: Bool) {
         guard var ask = homeAsk else { return }
         guard case .answer(let r, _) = outcome else {
+            if ask.isWaiting {
+                // The connection went while the Mac asked: unplugged, or Sill was away. Still plugged in, it asks again
+                // when Sill is back, and hears of an Allow clicked meanwhile.
+                if let row = ask.target.row { cablePlugIn.again(row) }
+                quietAsk()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.askIfPluggedIn() }
+                return
+            }
+            if ask.plugged { quietAsk(); return }
             homeAsk = nil
             status = DiscoveryPolicy.HomeCopy.noAnswer(mac: ask.name)
+            return
+        }
+        if case .declined(let later)? = CableAskPolicy.answer(ok: r.ok, reason: r.reason, waiting: r.waiting, retryAfter: r.retryAfter) {
+            guard CableAskPolicy.speaks(plugged: ask.plugged, waited: ask.isWaiting) else { quietAsk(); return }
+            homeAsk = nil
+            status = CableAskPolicy.Copy.declined(mac: ask.name, device: Self.deviceWord, later: later)
             return
         }
         let answer = DiscoveryPolicy.askAnswer(ok: r.ok, method: r.method, hasProof: r.proof != nil, reason: r.reason,
@@ -549,11 +725,19 @@ extension StreamClient {
         #if DEBUG
         print("home: \(ask.name) answered the ask: \(answer)")
         #endif
+        // Nobody tapped, or the question went without an answer: nothing to say.
+        if ask.plugged || ask.isWaiting, answer != .pairedOverCable { quietAsk(); return }
         switch answer {
         case .pairedOverCable:
             homeAsk = nil
             guard let id = savePairedAtHome(r, fingerprint: w.fingerprint, method: PairResult.cable, name: ask.name, replacing: ask.replaces,
                                             bonjourName: Self.bonjourName(ask.target.fallback ?? ask.target.endpoint)) else { return }
+            if ask.plugged {
+                // Nobody tapped here: the Mac is saved, and connecting to it is a tap's.
+                status = CableAskPolicy.Copy.paired(mac: displayName(id))
+                discoveryChanged()
+                return
+            }
             // The session's dial first, then the pairing's words: the dial sets "Connecting to…" in
             // this same turn, and a status line set twice in one turn is drawn and spoken once, as
             // the last. So "Paired with Mac mini over the cable." stays on screen, and VoiceOver says
@@ -567,7 +751,7 @@ extension StreamClient {
             ask.answered = w.endpoint
             ask.claimedCable = claimed
             homeAsk = ask
-            status = DiscoveryPolicy.HomeCopy.showing(mac: ask.name, device: Self.deviceWord)
+            setStatus(DiscoveryPolicy.HomeCopy.showing(mac: ask.name, device: Self.deviceWord), kind: .homeAsk)
             #if DEBUG
             // The harness types the code or scans the link the card would (the simulator has no camera,
             // and these gates drive no UI).
@@ -609,6 +793,7 @@ extension StreamClient {
     /// other rows its tag names, then says so in the remote path's words (§7.6). Main thread.
     private func askFailed(_ failed: HomeDialer.Failed) {
         guard let ask = homeAsk else { return }
+        if ask.plugged { quietAsk(); return }
         homeAsk = nil
         if failed.statuses.contains(DiscoveryPolicy.pinRefused), let id = ask.savedID {
             let tried = ask.tried + [ask.target.row].compactMap { $0 }
@@ -640,16 +825,17 @@ extension StreamClient {
     func cancelHomeAsk(idleStatus: Bool = true) {
         homeDialer?.cancel()
         homeDialer = nil
+        cableWait?.cancel()
+        cableWait = nil
         guard let ask = homeAsk else { return }
         pairingAttempt += 1
         homeAsk = nil
-        // The Mac showed a code for this ask: it can go now, rather than stay up its 5 minutes.
-        if ask.phase == .shown, let key = ask.askedKey, let answered = ask.answered {
+        // The Mac showed a code for this ask, or asks its person about it: it can go now, rather than stay up.
+        if ask.phase == .shown || ask.isWaiting, let key = ask.askedKey, let answered = ask.answered {
             withdrawAsk(at: askedTarget(ask, answered), key: key)
         }
-        if idleStatus, status == DiscoveryPolicy.HomeCopy.pairing(mac: ask.name, cable: ask.cableRow)
-            || status == DiscoveryPolicy.HomeCopy.showing(mac: ask.name, device: Self.deviceWord) {
-            status = Self.lookingOnNetwork
+        if idleStatus, statusKind == .homeAsk {
+            setStatus(Self.lookingOnNetwork, kind: .searchingNetwork)
             updateDiscovery()
         }
     }
@@ -664,7 +850,7 @@ extension StreamClient {
         homeWithdrawal?.cancel()
         let dialer = HomeDialer(targets: [target], pin: key, identity: identity, queue: queue)
         homeWithdrawal = dialer
-        let deviceName = ClientPlatform.deviceName
+        let deviceName = ClientStatsReporter.plainDeviceName
         #if DEBUG
         print("home: telling \(target.label) its code is no longer needed")
         #endif
@@ -733,12 +919,13 @@ extension StreamClient {
         overlayAskDialer?.cancel()
         overlayAskShown = nil
         overlayAskLine = DiscoveryPolicy.HomeCopy.overlayAsking(mac: mac)
+        overlayAskIsPending = true
         #if DEBUG
         print("home: asking \(mac) for a code over this session's door (Pair This \(Self.deviceWord)…)")
         #endif
         let dialer = HomeDialer(targets: [t.target], pin: t.key, identity: identity, queue: queue)
         overlayAskDialer = dialer
-        let deviceName = ClientPlatform.deviceName
+        let deviceName = ClientStatsReporter.plainDeviceName
         dialer.onWinner = { [weak self, weak dialer] w in
             guard let self, let dialer else { w.connection.cancel(); return }
             self.homeExchange(w, identity: identity, deviceName: deviceName, method: PairRequest.ask, cable: nil, key: nil) { outcome in
@@ -837,12 +1024,12 @@ extension StreamClient {
         let qr: (Data) -> SymmetricKey? = { _ in PairingProof.qrKey(secret: link.secret) }
         if let ask = homeAsk, ask.phase == .shown, let key = ask.askedKey, key == link.fingerprint, let answered = ask.answered {
             homeProof(targets: [askedTarget(ask, answered)], pin: key, method: PairRequest.qr, key: qr,
-                      name: ask.name, overlay: false, link: nil, scannedSecret: secret)
+                      name: ask.name, overlay: false, link: nil, linkSaved: link, scannedSecret: secret)
             return
         }
         if overlay, let t = sessionPairingTarget, t.key == link.fingerprint {
             homeProof(targets: [t.target], pin: t.key, method: PairRequest.qr, key: qr,
-                      name: macName.isEmpty ? link.name : macName, overlay: true, link: nil, scannedSecret: secret)
+                      name: macName.isEmpty ? link.name : macName, overlay: true, link: nil, linkSaved: link, scannedSecret: secret)
             return
         }
         let asked = homeAsk.flatMap { a in a.askedKey.map { (key: $0, row: a.target.row) } }
@@ -859,16 +1046,18 @@ extension StreamClient {
             return
         }
         homeProof(targets: targets, pin: link.fingerprint, method: PairRequest.qr, key: qr, name: link.name, overlay: overlay,
-                  link: link, scannedSecret: secret)
+                  link: link, linkSaved: link, scannedSecret: secret)
     }
 
     /// A proof at the home door: `sill-pair/1` to each target in turn, pinned to `pin`, kind 19
     /// `qr` or `code` with proof_D; kind 20 ok with proof_M checked and naming that key: saved
     /// (`homeTLS`, the Bonjour name), then a pinned session on the row, or over a stream the
     /// session goes on, now with a saved Mac. No target answering: a link's own addresses
-    /// (`link`), else the words. `busy`: one silent retry.
+    /// (`link`), else the words. `linkSaved`: the code's link, whose addresses and port the record
+    /// keeps until the session's first kind 18 (SavedMacs.applyingLink). `busy`: one silent retry.
     private func homeProof(targets: [HomeDialer.Target], pin: Data, method: String, key makeKey: @escaping (Data) -> SymmetricKey?,
-                           name: String, overlay: Bool, link: PairLink?, scannedSecret: Data?, busyRetried: Bool = false) {
+                           name: String, overlay: Bool, link: PairLink?, linkSaved: PairLink? = nil, scannedSecret: Data?,
+                           busyRetried: Bool = false) {
         guard let identity = deviceIdentity() else { return }
         lastScannedSecret = scannedSecret
         homeDialer?.cancel()
@@ -877,18 +1066,18 @@ extension StreamClient {
         pairingAttempt += 1
         let attempt = pairingAttempt
         if var ask = homeAsk { ask.attempt = attempt; homeAsk = ask }
-        pairing = .working("Pairing with \(name)\u{2026}")
+        pairing = .working(String(localized: "Pairing with \(name)\u{2026}"))
         #if DEBUG
         print("home: pairing with \(name) (\(method)) at \(targets.map(\.label)), pinned")
         #endif
         let dialer = HomeDialer(targets: targets, pin: pin, identity: identity, queue: queue)
         homeDialer = dialer
-        let deviceName = ClientPlatform.deviceName
+        let deviceName = ClientStatsReporter.plainDeviceName
         let retry: (Double) -> Void = { [weak self] after in
             DispatchQueue.main.asyncAfter(deadline: .now() + after) {
                 guard let self, self.pairingAttempt == attempt else { return }   // cancelled, or another pairing began
                 self.homeProof(targets: targets, pin: pin, method: method, key: makeKey, name: name, overlay: overlay, link: link,
-                               scannedSecret: scannedSecret, busyRetried: true)
+                               linkSaved: linkSaved, scannedSecret: scannedSecret, busyRetried: true)
             }
         }
         dialer.onWinner = { [weak self, weak dialer] w in
@@ -898,7 +1087,7 @@ extension StreamClient {
                     guard self.homeDialer === dialer, self.pairingAttempt == attempt else { return }
                     self.homeDialer = nil
                     self.proved(outcome, winner: w, identity: identity, method: method, name: name, overlay: overlay,
-                                busyRetried: busyRetried, retry: retry)
+                                linkSaved: linkSaved, busyRetried: busyRetried, retry: retry)
                 }
             }
         }
@@ -921,7 +1110,7 @@ extension StreamClient {
 
     /// The Mac's answer to a proof at the home door. Main thread.
     private func proved(_ outcome: HomeExchange, winner w: HomeDialer.Winner, identity: RemoteIdentity, method: String, name: String,
-                        overlay: Bool, busyRetried: Bool, retry: (Double) -> Void) {
+                        overlay: Bool, linkSaved: PairLink?, busyRetried: Bool, retry: (Double) -> Void) {
         // Over a stream (Pair This iPad…) no row can be tapped: its words say what to do there.
         let proofFailed: PairingProblem = overlay ? .proofFailedOverStream(name) : .homeProofFailed(name)
         guard case .answer(let r, let key) = outcome else {
@@ -951,7 +1140,7 @@ extension StreamClient {
         let info = sameMac ? macInfoVerified.flatMap { $0.fingerprint == w.fingerprint ? $0.info : nil } : nil
         guard let id = savePairedAtHome(r, fingerprint: w.fingerprint, method: method, name: name, replacing: homeAsk?.replaces,
                                         bonjourName: sameMac ? session?.bonjourName : Self.bonjourName(w.target.fallback ?? w.target.endpoint),
-                                        info: info) else { return }
+                                        info: info, link: linkSaved) else { return }
         pairing = .paired(displayName(id))
         #if DEBUG
         print("home: paired with \(displayName(id)) (\(id)) at the home door, proof_M checked, pin saved\(overlay ? (sameMac ? "; this session's Mac" : "; not this session's Mac") : "")")
@@ -987,19 +1176,33 @@ extension StreamClient {
     /// Kind 20 ok, checked: the Mac saved as the remote path saves it, plus what the home door
     /// teaches: `homeTLS` (its door speaks TLS: no plain dial of it ever again) and the Bonjour name
     /// (§7.5). The port and addresses come from the session's first kind 18, or from `info`, the
-    /// verified kind 18 of a session with this very Mac. Returns its Mac ID.
+    /// verified kind 18 of a session with this very Mac; until then from `link`, the code scanned or
+    /// confirmed, when it names the key that answered (SavedMacs.applyingLink, #140). Returns its
+    /// Mac ID.
     private func savePairedAtHome(_ r: PairResult, fingerprint: Data, method: String, name fallbackName: String,
-                                  replacing replaces: String? = nil, bonjourName: String?, info: MacInfo? = nil) -> String? {
+                                  replacing replaces: String? = nil, bonjourName: String?, info: MacInfo? = nil,
+                                  link: PairLink? = nil) -> String? {
         guard let macID = r.macID, let recognition = r.recognitionKey else { return nil }
         let label = SafeText.label(r.name ?? fallbackName)
         var mac = SavedMac(macID: macID, fingerprint: Base64URL.encode(fingerprint), name: label.isEmpty ? "Mac" : label,
                            recognitionKey: recognition, remotePort: HostConfigDefaults.remotePort, addresses: [], typedAddresses: nil,
                            infoIssuedAt: 0, bonjourName: bonjourName, lastWorked: nil, pairedAt: Date(), method: method,
                            lastConnectedAt: nil, lastRoute: nil, homeTLS: true, revoked: nil)
-        if let info { mac = SavedMacs.refreshed(mac, info: info, fingerprint: fingerprint, allowLoopback: Self.keepsLoopback) ?? mac }
+        if let info {
+            mac = SavedMacs.refreshed(mac, info: info, fingerprint: fingerprint, allowLoopback: Self.keepsLoopback,
+                                      now: Date().timeIntervalSince1970) ?? mac
+        }
+        if let link, link.fingerprint == fingerprint {
+            mac = SavedMacs.applyingLink(link.addresses.map(RemoteDialPolicy.address(for:)), port: link.port, to: mac,
+                                         allowLoopback: Self.keepsLoopback)
+        }
         savedMacs = SavedMacs.adding(mac, to: savedMacs)
-        if let old = replaces { savedMacs = SavedMacs.replacingNewKey(old: old, new: macID, in: savedMacs) }
+        if let old = replaces {
+            savedMacs = SavedMacs.replacingNewKey(old: old, new: macID, in: savedMacs)
+            if savedMac(old) == nil { carryGroup(from: old, to: macID) }
+        }
         persistSavedMacs()
+        quantumPaired()
         return macID
     }
 
@@ -1019,7 +1222,7 @@ extension StreamClient {
             guard let self, !self.connected else { return }
             if let c = self.connection { self.connection = nil; c.cancel(); self.tearDown(status: self.status, restartSearch: false) }
             self.pairing = .idle
-            self.status = "\(self.displayName(macID)) is saved. Tap it to connect."
+            self.status = String(localized: "\(self.displayName(macID)) is saved. Tap it to connect.")
             self.discoveryChanged()
         }
         afterPairingWatch?.cancel()
@@ -1046,12 +1249,15 @@ extension StreamClient {
     /// the connection is closed after. `key`, for a proof (`qr`, `code`), is made from the Mac's key
     /// as this connection saw it, off the network queue, which may be carrying a session's frames
     /// (the typed path's PBKDF2 takes 90–160 ms); nil for the ask, which carries no proof. `cable`
-    /// only on the ask. `deviceName` is read on the main thread by the caller.
+    /// only on the ask. `waits`: the Mac may ask its person first (CableAskPolicy): `onWaiting` for each kind 20 that says so,
+    /// and then the last one has no deadline. `deviceName` is read on the main thread by the caller.
     private func homeExchange(_ w: HomeDialer.Winner, identity: RemoteIdentity, deviceName: String, method: String, cable: Bool?,
+                              waits: Bool = false, plugged: Bool = false, onWaiting: ((_ locked: Bool) -> Void)? = nil,
                               key makeKey: ((Data) -> SymmetricKey?)?, done: @escaping (HomeExchange) -> Void) {
         let c = w.connection
         let fpMac = w.fingerprint, fpDevice = identity.fingerprint
         var finished = false
+        var waiting = false
         let queue = self.queue
         func finish(_ outcome: HomeExchange) {
             guard !finished else { return }
@@ -1062,15 +1268,8 @@ extension StreamClient {
         c.stateUpdateHandler = { state in
             if case .failed = state { queue.async { finish(.noAnswer) } }
         }
-        queue.asyncAfter(deadline: .now() + RemoteDialPolicy.pairingReplyDeadline) { finish(.noAnswer) }
-        let send: (SymmetricKey?) -> Void = { key in
-            guard !finished else { return }
-            let proof = key.map { Base64URL.encode(PairingProof.deviceProof(key: $0, deviceFingerprint: fpDevice, macFingerprint: fpMac)) } ?? ""
-            let request = PairRequest(method: method, proof: proof, name: deviceName,
-                                      model: ClientPlatform.hardwareIdentifier, cable: cable)
-            let message = StreamMessage(kind: .pairRequest, timestamp: Date().timeIntervalSince1970, isKeyframe: false,
-                                        payload: Wire.encode(request))
-            c.send(content: message.serialized(), completion: .contentProcessed { _ in })
+        queue.asyncAfter(deadline: .now() + RemoteDialPolicy.pairingReplyDeadline) { if !waiting { finish(.noAnswer) } }
+        func read(_ key: SymmetricKey?) {
             c.receive(minimumIncompleteLength: StreamMessage.headerLength, maximumLength: StreamMessage.headerLength) { data, _, _, _ in
                 guard let data, let header = StreamMessage.parseHeader(data), header.kind == .pairResult,
                       header.payloadLength > 0, header.payloadLength <= StreamMessage.maxPairingPayload else {
@@ -1082,9 +1281,27 @@ extension StreamClient {
                         finish(.noAnswer)
                         return
                     }
+                    if waits, !finished, case .waiting(let locked)? = CableAskPolicy.answer(ok: result.ok, reason: result.reason,
+                                                                                            waiting: result.waiting, retryAfter: result.retryAfter) {
+                        waiting = true
+                        onWaiting?(locked)
+                        read(key)
+                        return
+                    }
                     finish(.answer(result, key))
                 }
             }
+        }
+        let send: (SymmetricKey?) -> Void = { key in
+            guard !finished else { return }
+            let proof = key.map { Base64URL.encode(PairingProof.deviceProof(key: $0, deviceFingerprint: fpDevice, macFingerprint: fpMac)) } ?? ""
+            let request = PairRequest(method: method, proof: proof, name: deviceName,
+                                      model: ClientStatsReporter.hardwareIdentifier, cable: cable,
+                                      waits: waits ? true : nil, plugged: plugged ? true : nil)
+            let message = StreamMessage(kind: .pairRequest, timestamp: Date().timeIntervalSince1970, isKeyframe: false,
+                                        payload: Wire.encode(request))
+            c.send(content: message.serialized(), completion: .contentProcessed { _ in })
+            read(key)
         }
         guard let makeKey else {
             send(nil)
@@ -1125,10 +1342,21 @@ extension StreamClient {
     /// IPv4 and IPv6, a link-local IPv6 one with the scope the kernel embeds in it
     /// (DiscoveryPolicy.unscoped drops it).
     static func ownAddresses() -> [(interface: String, address: [UInt8])] {
-        var out: [(interface: String, address: [UInt8])] = []
+        ownNetworks().map { ($0.interface, $0.address) }
+    }
+
+    /// The same with each address's prefix length: this device's own networks (0 when it has no mask).
+    static func ownNetworks() -> [(interface: String, address: [UInt8], prefix: Int)] {
+        var out: [(interface: String, address: [UInt8], prefix: Int)] = []
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0, let first = list else { return [] }
         defer { freeifaddrs(list) }
+        /// A mask's one bits, as far as the mask goes: its own length may leave the zeros at its end out.
+        func ones(_ mask: UnsafeMutablePointer<sockaddr>?, at offset: Int, of count: Int) -> Int {
+            guard let mask else { return 0 }
+            let bytes = max(0, min(count, Int(mask.pointee.sa_len) - offset)), raw = UnsafeRawPointer(mask)
+            return (0..<bytes).reduce(0) { $0 + raw.load(fromByteOffset: offset + $1, as: UInt8.self).nonzeroBitCount }
+        }
         for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
             let i = entry.pointee
             guard let addr = i.ifa_addr, i.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
@@ -1136,10 +1364,10 @@ extension StreamClient {
             switch Int32(addr.pointee.sa_family) {
             case AF_INET:
                 let a = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
-                out.append((name, withUnsafeBytes(of: a) { Array($0) }))
+                out.append((name, withUnsafeBytes(of: a) { Array($0) }, ones(i.ifa_netmask, at: 4, of: 4)))
             case AF_INET6:
                 let a = addr.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee.sin6_addr }
-                out.append((name, withUnsafeBytes(of: a) { Array($0) }))
+                out.append((name, withUnsafeBytes(of: a) { Array($0) }, ones(i.ifa_netmask, at: 8, of: 16)))
             default:
                 break
             }

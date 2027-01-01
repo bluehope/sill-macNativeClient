@@ -26,7 +26,7 @@ public enum RemoteTLS {
     public static let sessionALPN = "sill/1"
     /// Pairing: exactly one kind 19 from the device and one kind 20 back, then close.
     public static let pairingALPN = "sill-pair/1"
-    /// What a host offers, both doors, for good (the compatibility floor, CLAUDE.md): a device from
+    /// What a host offers, both doors, for good (the compatibility floor, docs/COMPATIBILITY.md): a device from
     /// the first public build offers `sill/1` for a session and `sill-pair/1` for pairing, and only
     /// inside a `sill/1` session can a host tell it anything, kind 22 "update" included. So a later
     /// host adds a later generation beside these and never drops one: a host that no longer serves
@@ -154,6 +154,17 @@ public enum RemoteTLS {
         } else {
             return sec_protocol_metadata_get_negotiated_protocol(metadata).map { String(cString: $0) }
         }
+    }
+
+    /// A secret only the two ends of this very TLS connection have (the exporter, RFC 8446 §7.5; public in Security since
+    /// macOS 10.14 and iOS 12), `length` bytes for `label`: the same on both ends, another on every other connection. Nil
+    /// before the connection is ready, and on one that is not TLS. What a proof is tied to its connection with
+    /// (QuantumIdentity).
+    public static func exporter(_ connection: NWConnection, label: String, length: Int) -> Data? {
+        guard let m = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata,
+              let secret = label.withCString({ sec_protocol_metadata_create_secret(m.securityProtocolMetadata, strlen($0), $0, length) }) else { return nil }
+        let data = Data(secret as DispatchData)
+        return data.count == length ? data : nil
     }
 
     /// The OSStatus inside a TLS error (-9808 bad certificate, -9825 the peer refused ours, -9829

@@ -11,7 +11,7 @@ package enum CableReport {
             out.append("\(name): " + describe(InterfaceSnapshot.readCable(name)))
         }
         // No test hook here: the report reads the real console.
-        out.append("This Mac: " + SessionLock.consoleDescription(testHost: false))
+        out.append("This Mac: " + SessionLock.consoleDescription())
         return out
     }
 
@@ -32,6 +32,7 @@ package enum CableReport {
         }
         let device = String(CableLink.deviceID(serial: serial).prefix(4))
         let session = a.session.map { ", plug-in \($0)" } ?? ""
-        return "the USB cable to an \(name) (Apple, product \(product), NCM, device \(device)…\(session))"
+        let speed = a.mbps.map { ", \($0) Mb/s" } ?? ""
+        return "the USB cable to an \(name) (Apple, product \(product), NCM, device \(device)…\(session)\(speed))"
     }
 }

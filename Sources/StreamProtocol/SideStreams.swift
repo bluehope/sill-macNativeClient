@@ -104,7 +104,7 @@ public enum AudioPacket {
 /// A part of a dropped file (kind 34): the transfer's ID (UInt32 BE), the file's name (UInt16 BE
 /// length, then UTF-8), its whole size and this part's offset (UInt64 BE each), then the bytes.
 /// Parts come in order, each under the host's 1 MB limit for a device's message.
-public enum FileChunk {
+public enum DroppedChunk {
     public static let maxBytes = 512 * 1024
     /// The most a drop sends in all.
     public static let maxTotal: UInt64 = 512 * 1024 * 1024   // what a drop may queue on the connection
@@ -273,7 +273,7 @@ import CoreGraphics
 
 /// A clipboard image made to fit a message: as it is when small enough, else JPEG at 0.85, halved
 /// in size until it fits (at most four times); nil when it never does or is not an image.
-public enum ClipboardImage {
+public enum ViewerClipboardImage {
     public static func fit(_ data: Data, limit: Int) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else { return nil }
         let type = CGImageSourceGetType(source) as String?
@@ -352,7 +352,7 @@ public enum ClipboardPasteboard {
             guard ClipboardPolicy.viewerMayRead(access: access) else { return Clipboard() }
             if let data = board.data(forType: type) {
                 guard ClipboardPolicy.viewerMayRead(access: access) else { return Clipboard() }
-                image = ClipboardImage.fit(data, limit: imageLimit)
+                image = ViewerClipboardImage.fit(data, limit: imageLimit)
                 break
             }
         }
@@ -434,4 +434,33 @@ public struct WindowInput: Hashable {
 public struct TakenBack: Codable, Hashable, Sendable {
     public var windows: [UInt32]
     public init(windows: [UInt32]) { self.windows = windows }
+}
+
+/// One of the host's own displays, as a device lists it to pick the Desktop (kind 40).
+public struct DisplayInfo: Codable, Hashable, Sendable {
+    public var id: UInt32
+    public var name: String
+    public var width: Double
+    public var height: Double
+    public var main: Bool?
+    public init(id: UInt32, name: String, width: Double, height: Double, main: Bool? = nil) {
+        self.id = id; self.name = name; self.width = width; self.height = height; self.main = main
+    }
+}
+
+/// Which of the host's displays the Desktop is (kind 40).
+public struct PickDisplay: Codable, Hashable, Sendable {
+    public var display: UInt32
+    public init(display: UInt32) { self.display = display }
+}
+
+/// One of the host's displays where a window ID goes (a side stream, kind 29–31; a drop's `window`):
+/// its display ID with the top bit set, which no window ID has. A Mac client shows each of the host's
+/// displays as a Desktop window of its own, the focused one the Desktop (`PickDisplay`) and the others
+/// side streams; only to a host that lists its `displays`.
+public enum DesktopWindow {
+    public static let bit: UInt32 = 0x8000_0000
+    public static func id(display: UInt32) -> UInt32 { display | bit }
+    /// The display a tagged ID names; nil for a window's.
+    public static func display(of id: UInt32) -> UInt32? { id & bit != 0 ? id & ~bit : nil }
 }

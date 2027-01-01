@@ -1,8 +1,5 @@
 import Combine
-import Foundation
-#if canImport(UIKit)
 import UIKit
-#endif
 import StreamProtocol
 
 // MARK: - Client stats reporter
@@ -26,7 +23,7 @@ final class ClientStatsReporter: ObservableObject {
     func attach(to client: StreamClient) {
         guard self.client !== client else { return }
         self.client = client
-        subscription = client.$linkStats
+        subscription = client.linkSecond.$stats
             .compactMap { $0 }   // nil is "not measured yet" or a teardown, never a report
             .sink { [weak self] stats in self?.report(stats) }
     }
@@ -35,31 +32,79 @@ final class ClientStatsReporter: ObservableObject {
     /// a sample; the maxima ride in the optional fields that only newer hosts read.
     private func report(_ s: StreamClient.LinkStats) {
         guard let client, client.connected else { return }
-        let stats = ClientStats(fps: s.fps,
+        var stats = ClientStats(fps: s.fps,
                                 frameAgeMs: s.frameAge?.median ?? -1,
                                 rttMs: s.rtt?.median ?? -1,
                                 device: Self.deviceName,
                                 frameAgeMaxMs: s.frameAge?.max ?? -1,
-                                rttMaxMs: s.rtt?.max ?? -1)
+                                rttMaxMs: s.rtt?.max ?? -1,
+                                audioBehindMs: s.soundBehindMs,
+                                audioLate: s.soundLate,
+                                // True from the light until the movie is closed, left out otherwise (#284): the Mac's
+                                // menu and log say this device records (RecordingNotice). Display only.
+                                recording: RecordingPolicy.recordingField(RecordingPolicy.reports(client.recording.phase)),
+                                // This device's own name, only on a session pinned to a saved Mac's key (docs/names-plan.md):
+                                // a name changed during a session reaches the Mac within a second.
+                                name: CustomDeviceName.sent(stored: UserDefaults.standard.string(forKey: CustomDeviceName.key),
+                                                            pinned: client.sessionPinnedMacID != nil))
+        // Share Camera's second, once the camera has run this session (StreamClient+Camera).
+        client.cameraStatsFields(&stats)
+        // A line for the Mac's log (StreamClient.noteForMac), to a paired Mac alone.
+        stats.note = client.takeNoteForMac()
+        // The picture between arriving and this screen (FramePace.Second), for the Mac's log: only what is known, and
+        // nothing for a second without a frame.
+        if let pace = s.pace, pace.handed > 0 {
+            stats.shown = pace.shown
+            stats.screenHz = pace.screen
+            stats.overtaken = pace.overtaken
+            stats.showMs = pace.toShown.map { Int($0.typical.rounded()) }
+            stats.showMaxMs = pace.toShown.map { Int($0.worst.rounded()) }
+            if let even = pace.even, let longest = even.longest {       // the picture ran
+                stats.repeats = even.repeats
+                stats.macSkips = even.macs
+                stats.longestMs = Int(longest.rounded())
+                stats.held = even.held
+            }
+        }
+        // The app icon, which only a session's Settings change: the Mac's menu bar can match it (issue #495).
+        stats.appIcon = AppIconNow.name
+        // The few apps the widgets show for this Mac, while their icons are small (SharpIcons).
+        stats.sharpIcons = client.iconsToSharpen()
         client.send(.clientStats, payload: Wire.encode(stats))
     }
 
-    /// "iPad (iPad14,1)": the user-visible name is generic on iOS 16+ without an entitlement, so the
-    /// hardware identifier is what tells an iPad Mini from a simulator in the Mac's log.
-    static let deviceName: String = {
-        let name = ClientPlatform.deviceName
-        let id = ClientPlatform.hardwareIdentifier
-        return id.isEmpty ? name : "\(name) (\(id))"
-    }()
+    /// What a pairing request names this device (kind 19): its own name in Sill (`Sill.customDeviceName`), else
+    /// iOS's, which is "iPad" or "iPhone" on iOS 16 and later (issue #118, PR #199; CustomDeviceName).
+    static var plainDeviceName: String {
+        CustomDeviceName.pairingName(stored: UserDefaults.standard.string(forKey: CustomDeviceName.key),
+                                     system: UIDevice.current.name)
+    }
 
+    /// "iPad (iPad14,1)": the model description a hello and every stats report carry as `device`, from the model
+    /// word and the hardware identifier, never from a name (the name goes in `name`, to paired Macs alone), so a
+    /// Mac's device word and card symbol keep working, older Macs too.
+    static let deviceName: String = CustomDeviceName.modelDescription(word: UIDevice.current.model, identifier: hardwareIdentifier)
+
+    /// "iPad14,1", or "iPad16,6 simulator": also what a pairing request gives as the model.
+    static var hardwareIdentifier: String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return "\(simulated) simulator"
+        }
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { raw in
+            String(decoding: raw.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+    }
 }
 
 // MARK: - HUD (DEBUG only)
 
-#if DEBUG && canImport(UIKit)
-/// The on-screen readout: "58 fps · age 9/24 ms · rtt 7/80 ms · 3024×1898" in a translucent
-/// capsule at the display view's top-right; each pair is the last second's median/max, "–" for a
-/// second without a sample. Only built when launched with `-SillHUD 1`; never in Release.
+#if DEBUG
+/// The on-screen readout: "58 fps · age 9/24 ms · rtt 7/80 ms · 3024×1898 · sound 62" in a
+/// translucent capsule at the display view's top-right; each pair is the last second's median/max, "–"
+/// for a second without a sample, and the last is how far the Mac's sound trailed the picture, while it
+/// plays. Only built when launched with `-SillHUD 1`; never in Release.
 /// Purely visual: it never takes a touch, so input still reaches the overlay underneath the stream.
 final class DiagnosticsHUDView: UIView {
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "SillHUD") }
@@ -86,7 +131,8 @@ final class DiagnosticsHUDView: UIView {
     /// `stats` nil: no second measured yet.
     func update(stats: StreamClient.LinkStats?, videoSize: CGSize) {
         let size = videoSize == .zero ? "no video" : "\(Int(videoSize.width))×\(Int(videoSize.height))"
-        label.text = "\(stats?.fps ?? 0) fps · age \(Self.text(stats?.frameAge)) · rtt \(Self.text(stats?.rtt)) · \(size)"
+        let sound = stats?.soundBehindMs.flatMap { $0 >= 0 ? " · sound \($0)" : nil } ?? ""
+        label.text = "\(stats?.fps ?? 0) fps · age \(Self.text(stats?.frameAge)) · rtt \(Self.text(stats?.rtt)) · \(size)\(sound)"
         superview?.setNeedsLayout()
     }
 
@@ -97,12 +143,16 @@ final class DiagnosticsHUDView: UIView {
     }
 
     /// Called from the host view's `layoutSubviews`: pin to the top-right corner of `bounds`.
-    func place(in bounds: CGRect) {
+    /// `scale`: the picture's zoom, which scales the display view this sits in; `bounds` is then the part
+    /// of it on screen (StreamZoom.visibleRect), and the readout keeps its size and its corner of the pane.
+    func place(in bounds: CGRect, scale: CGFloat = 1) {
         let text = label.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
         let p = Self.padding
         let size = CGSize(width: ceil(text.width) + p.left + p.right, height: ceil(text.height) + p.top + p.bottom)
-        frame = CGRect(x: bounds.maxX - Self.inset - size.width, y: bounds.minY + Self.inset,
-                       width: size.width, height: size.height)
+        let s = max(1, scale)
+        transform = s > 1 ? CGAffineTransform(scaleX: 1 / s, y: 1 / s) : .identity
+        self.bounds = CGRect(origin: .zero, size: size)
+        center = CGPoint(x: bounds.maxX - (Self.inset + size.width / 2) / s, y: bounds.minY + (Self.inset + size.height / 2) / s)
         label.frame = CGRect(x: p.left, y: p.top, width: ceil(text.width), height: ceil(text.height))
         layer.cornerRadius = size.height / 2
     }

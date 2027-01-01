@@ -3,17 +3,20 @@ import AppKit
 import CoreGraphics
 import ScreenCaptureKit
 
-/// `SillHost --virtual-display-selftest`: creates one 1000×700 pt @2× virtual display from a
-/// process that runs the AppKit event loop exactly as `--virtual-display` does, reports what this
-/// process, CoreGraphics, AppKit and ScreenCaptureKit see of it, destroys it and exits. The
-/// display part needs no permission; SCShareableContent needs Screen Recording and the report
-/// says so when it is missing. Exit code 0 when the display came up and went away cleanly.
+/// `SillHost --virtual-display-selftest [Hz] [WxH]`: creates one 1000×700 pt @2× virtual display (or
+/// W×H points: `800x830` is the smallest VirtualStage makes, VirtualDisplaySize; `754x784` one that
+/// macOS ran at 1x) from a process that runs the AppKit event loop exactly as `--virtual-display`
+/// does, reports what this process, CoreGraphics, AppKit and ScreenCaptureKit see of it, destroys it
+/// and exits. The display part needs no permission; SCShareableContent needs Screen Recording and the
+/// report says so when it is missing. It moves the pointer onto the display and back (the input
+/// check below). Exit code 0 when the display came up and went away cleanly.
 package enum VirtualDisplaySelfTest {
-    package static func run() -> Never {
+    /// `words`: what follows the flag, a rate and a size in either order (SelfTestDisplay).
+    package static func run(_ words: [String]) -> Never {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         Task { @MainActor in
-            let code = await go()
+            let code = await go(words)
             exit(code)
         }
         app.run()
@@ -29,7 +32,7 @@ package enum VirtualDisplaySelfTest {
     }
 
     @MainActor
-    private static func go() async -> Int32 {
+    private static func go(_ words: [String]) async -> Int32 {
         print("Virtual display self-test (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         print("  Screen Recording preflight: \(CGPreflightScreenCaptureAccess()), Accessibility trusted: \(AXIsProcessTrusted()) [informational]")
         let problems = VirtualDisplay.checkPrivateAPI()
@@ -44,12 +47,13 @@ package enum VirtualDisplaySelfTest {
         let t0 = Date()
         let d: VirtualDisplay
         do {
-            // `--virtual-display-selftest 120` asks for a 120 Hz display (what a ProMotion device gets).
-            let args = CommandLine.arguments
-            let hz = args.firstIndex(of: "--virtual-display-selftest").flatMap { i in args.count > i + 1 ? Double(args[i + 1]) : nil } ?? 60
-            d = try VirtualDisplay(name: "Sill", widthPt: 1000, heightPt: 700, scale: 2, refreshHz: hz,
+            // `--virtual-display-selftest 120` asks for a 120 Hz display (what a ProMotion device gets),
+            // and `800x830` (either order) for that size in points.
+            let hz = words.lazy.compactMap(SelfTestDisplay.hz).first ?? 60
+            let size = words.lazy.compactMap(SelfTestDisplay.points).first ?? (width: 1000, height: 700)
+            d = try VirtualDisplay(name: "Sill", widthPt: size.width, heightPt: size.height, scale: 2, refreshHz: hz,
                                    vendorID: VirtualStage.vendorID, productID: VirtualStage.productID, serialNum: VirtualStage.serialNum)
-            print("  requested refresh: \(Int(hz)) Hz")
+            print("  requested: \(size.width)×\(size.height) pt @2×, \(Int(hz)) Hz")
         } catch {
             print("  FAIL create: \(error)")
             return 2
@@ -59,7 +63,7 @@ package enum VirtualDisplaySelfTest {
         let onlineMs = Int(Date().timeIntervalSince(t0) * 1000)
         let px = d.pixelSize
         print("  created id \(d.displayID) in \(createdMs) ms; online at requested mode: \(online) after \(onlineMs) ms")
-        print("  bounds \(d.bounds), backing \(px.width)×\(px.height) px")
+        print("  bounds \(d.bounds), backing \(px.width)×\(px.height) px, @\(d.currentScale)×")
         if let mode = CGDisplayCopyDisplayMode(d.displayID) { print("  current mode refresh: \(Int(mode.refreshRate)) Hz") }
         // Input reachability: the host maps device touches to global coordinates on this display
         // and posts HID mouse events there. If the window server keeps the cursor off virtual
@@ -88,7 +92,7 @@ package enum VirtualDisplaySelfTest {
         if let s = VirtualStage.screen(for: d.displayID) {
             print("  NSScreen: frame \(s.frame), visibleFrame \(s.visibleFrame), menu bar \(Int(s.frame.maxY - s.visibleFrame.maxY)) pt, usable (CG) \(VirtualStage.usableArea(of: d.displayID) ?? .zero)")
         } else {
-            print("  NSScreen: not listed after 1 s (the stage would assume a 24 pt menu bar)")
+            print("  NSScreen: not listed after 1 s (the stage would keep the room it leaves for a menu bar)")
         }
 
         // ScreenCaptureKit's view. Needs Screen Recording; without it the call has been seen to

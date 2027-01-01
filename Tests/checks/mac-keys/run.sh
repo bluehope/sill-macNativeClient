@@ -1,14 +1,13 @@
 #!/bin/bash
-# The Mac client's keys (Sources/MacClient/MacKeyMap.swift) against the host's (KeyStrokes): every
-# keycode the client sends is a HID usage the host posts as that same keycode, every key the host
-# can post is one the client sends, a modifier key's flag is the one the host holds for it, and the
-# modifier bits on the wire are the host's flags with nothing else (fn, the numeric pad).
+# The keys of a device's key row that the Mac does itself (kind 67): the wire (Sources/StreamProtocol/MacKeys.swift), the Mac's
+# rules and its hub (Sources/SillHost/MacKeyPolicy.swift, MacKeyHub.swift) with a stand-in that only records what it was asked, the
+# runner of Apple's `shortcuts` command (CommandRun.swift) with /bin/echo and /bin/sleep in its place, and the device's side
+# (iOSClient/MacKeyLink.swift), with calls that never come back in macOS's place. Then calls.py reads MacKeyDoer.swift and the
+# coordinator as text: every call that can wait is made off the main thread. Nothing of this Mac is read or changed.
 #   Tests/checks/mac-keys/run.sh             compile and run the check
-#   Tests/checks/mac-keys/run.sh --mutants   one-line mutants of MacKeyMap.swift; each must fail it
+#   Tests/checks/mac-keys/run.sh --mutants   one-line mutants of those files; each must fail it
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/../common.sh"
 if [ "${1:-}" = "--mutants" ]; then run_mutants python3 "$here/mutants.py" "$root"; exit; fi
-rm -f "$out/check"
-"$here/build.sh" "$root" "$out/check"
-[ -x "$out/check" ] || { echo "$name: did not compile" >&2; exit 1; }
-"$out/check"
+python3 "$here/../module.py" "$name" "$root" "$out/check"
+python3 "$here/calls.py" "$root"

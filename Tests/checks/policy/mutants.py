@@ -1,4 +1,4 @@
-"""(integrate-12: follow-best-path's 61 mutants, unchanged, and R1-R9 of the merge's remote rule, against the merged file and policy-merge/main.swift.) Each mutant of DiscoveryPolicy's session route (P: route, S: sessionRoute/describesFlow), of the wired dial (D: dialInterface, W: wiredWait), of following the best path (F: pathPlan, pathGone, PathSightings, freshWifi, wifiInterface, rank) and of its review fixes (G: the reconnect over the cable, the refused listing, upWait) must fail the policy check. usage: mutants.py"""
+"""(integrate-12: follow-best-path's 61 mutants, unchanged, and R1-R9 of the merge's remote rule, against the merged file and policy-merge/main.swift.) Each mutant of DiscoveryPolicy's session route (P: route, S: sessionRoute/describesFlow), of the wired dial (D: dialInterface, W: wiredWait), of following the best path (F: pathPlan, pathGone, PathSightings, freshWifi, wifiInterface, rank) and of its review fixes (G: the reconnect over the cable, the refused listing, upWait), and of a row's kept TXT record (T: rowRecords, records.swift: the cable pulled; a browser made again starts afresh), and of the reconnect of an unsaved open door pinned to the key its lost session saw (O: reconnectTrust, reconnectKey, homeEnd's otherKey, home.swift: the security scan's finding 3; O7–O8 the review of #255's plain door, O9–O11 its tap that saw no key) must fail the policy check. usage: mutants.py"""
 import os, subprocess, sys
 SP = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(SP, "..", "..", ".."))   # the repository
@@ -51,8 +51,8 @@ MUTANTS = {
                                                  "        if route == .wifi && !gone { return .stay(.wifi, recheckAt: nil) }\n"),
     "F5 off a cable that works, to a listed Wi-Fi": ("        guard gone else {\n", "        guard gone || i.wifi != nil else {\n"),
     "F6 a Direct session moved to the cable": ("        if route == .direct { return .stay(.direct, recheckAt: nil) }\n", ""),
-    "F7 reconnectNow without Wi-Fi": ("        guard let wifi = i.wifi else { return .stay(.noWifi, recheckAt: nil) }\n        if i.dead { return .reconnectNow(.wifi, interface: wifi) }\n",
-                                      "        if i.dead { return .reconnectNow(.wifi, interface: i.wifi ?? \"en0\") }\n        guard let wifi = i.wifi else { return .stay(.noWifi, recheckAt: nil) }\n"),
+    "F7 reconnectNow without Wi-Fi": ("        guard let interface = ethernet ?? i.wifi else { return .stay(.noWifi, recheckAt: nil) }\n",
+                                      "        if i.dead, ethernet == nil { return .reconnectNow(.wifi, interface: i.wifi ?? \"en0\") }\n        guard let interface = ethernet ?? i.wifi else { return .stay(.noWifi, recheckAt: nil) }\n"),
     "F8 Wi-Fi still fresh at exactly 5 s": ("        if let left = s.wifiLeft[name], now - left.at < wifiFresh { return left.interface }\n",
                                             "        if let left = s.wifiLeft[name], now - left.at <= wifiFresh { return left.interface }\n"),
     "F9 pong silence while the browser lists the cable": ("        guard i.route == .wired, i.wired == nil else { return false }\n", "        guard i.route == .wired else { return false }\n"),
@@ -66,24 +66,24 @@ MUTANTS = {
                                                   "                next.wiredSince[entry.name] = now\n"),
     "F15 the Wi-Fi memory kept for one look only": ("        for (name, left) in previous.wifiLeft where next.wifi[name] == nil && next.wifiLeft[name] == nil && now - left.at < wifiFresh {\n            next.wifiLeft[name] = left\n        }\n", ""),
     "F16 freshWifi ignores the memory": ("        if let left = s.wifiLeft[name], now - left.at < wifiFresh { return left.interface }\n", ""),
-    "F17 Wi-Fi ranked over the cable": ("            case .wired: return 2\n            case .wifi: return 1\n            case .direct: return 0\n",
-                                        "            case .wired: return 1\n            case .wifi: return 2\n            case .direct: return 0\n"),
+    "F17 Wi-Fi ranked over the cable": ("            case .wired: return 3\n            case .ethernet: return 2\n            case .wifi: return 1\n            case .direct: return 0\n",
+                                        "            case .wired: return 1\n            case .ethernet: return 2\n            case .wifi: return 3\n            case .direct: return 0\n"),
     "F18 no look again at the silence mark": ("            if i.wired == nil { return .stay(.cableUnlisted, recheckAt: i.lastPong + pongSilence) }\n",
                                               "            if i.wired == nil { return .stay(.cableUnlisted, recheckAt: nil) }\n"),
     "F19 the silence 2 s": ("    static let pongSilence = 1.0\n", "    static let pongSilence = 2.0\n"),
     "F20 the settle 1 s": ("    static let cableSettle = 2.0\n", "    static let cableSettle = 1.0\n"),
     "F21 the hysteresis 3 s": ("    static let pathHysteresis = 5.0\n", "    static let pathHysteresis = 3.0\n"),
     "F22 Wi-Fi fresh for 10 s": ("    static let wifiFresh = 5.0\n", "    static let wifiFresh = 10.0\n"),
-    "F23 a dead session held back by the hysteresis": ("        if i.dead { return .reconnectNow(.wifi, interface: wifi) }\n        if let last = i.lastDown, i.now < last + pathHysteresis {\n            return .stay(.downTooSoon, recheckAt: last + pathHysteresis)\n        }\n",
-                                                      "        if let last = i.lastDown, i.now < last + pathHysteresis {\n            return .stay(.downTooSoon, recheckAt: last + pathHysteresis)\n        }\n        if i.dead { return .reconnectNow(.wifi, interface: wifi) }\n"),
+    "F23 a dead session held back by the hysteresis": ("        if i.dead { return .reconnectNow(next, interface: interface) }\n        if let last = i.lastDown, i.now < last + pathHysteresis {\n            return .stay(.downTooSoon, recheckAt: last + pathHysteresis)\n        }\n",
+                                                      "        if let last = i.lastDown, i.now < last + pathHysteresis {\n            return .stay(.downTooSoon, recheckAt: last + pathHysteresis)\n        }\n        if i.dead { return .reconnectNow(next, interface: interface) }\n"),
     # review fixes (follow-best-path, 2026-09-25)
     "G1 a dead cable session always over Wi-Fi (the finding)": ("        if i.dead, !i.pathReported, let wired = i.wired { return .reconnectNow(.wired, interface: wired) }\n", ""),
     "G2 over the cable again though iOS said its path went": ("        if i.dead, !i.pathReported, let wired = i.wired {", "        if i.dead, let wired = i.wired {"),
     "G3 a hint counts against the cable": ("        if i.dead, !i.pathReported, let wired = i.wired {", "        if i.dead, !i.pathReported, !i.pathHinted, let wired = i.wired {"),
-    "G4 over the cable again only with Wi-Fi listed": ("        if i.dead, !i.pathReported, let wired = i.wired { return .reconnectNow(.wired, interface: wired) }\n        guard let wifi = i.wifi else { return .stay(.noWifi, recheckAt: nil) }\n",
-                                                       "        guard let wifi = i.wifi else { return .stay(.noWifi, recheckAt: nil) }\n        if i.dead, !i.pathReported, let wired = i.wired { return .reconnectNow(.wired, interface: wired) }\n"),
+    "G4 over the cable again only with Wi-Fi listed": ("        if i.dead, !i.pathReported, let wired = i.wired { return .reconnectNow(.wired, interface: wired) }\n",
+                                                       "        if i.wifi == nil { return .stay(.noWifi, recheckAt: nil) }\n        if i.dead, !i.pathReported, let wired = i.wired { return .reconnectNow(.wired, interface: wired) }\n"),
     "G5 over the cable again, named by Wi-Fi's interface": ("return .reconnectNow(.wired, interface: wired) }", "return .reconnectNow(.wired, interface: i.wifi ?? wired) }"),
-    "G6 a refused listing tried again": ("            if since == i.refusedCable { return .stay(.cableRefused, recheckAt: nil) }\n", ""),
+    "G6 a refused listing tried again": ("            if since == i.refusedCable {\n                cable = .stay(.cableRefused, recheckAt: nil)\n            } else {\n", "            do {\n"),
     "G7 a refused listing blocks every listing": ("            if since == i.refusedCable {", "            if i.refusedCable != nil {"),
     "G8 no back-off": ("        min(pathHysteresis * Double(1 << min(max(failures, 0), 4)), upBackoffCap)\n", "        pathHysteresis\n"),
     "G9 a back-off without its cap": ("        min(pathHysteresis * Double(1 << min(max(failures, 0), 4)), upBackoffCap)\n", "        pathHysteresis * Double(1 << min(max(failures, 0), 4))\n"),
@@ -196,18 +196,30 @@ MUTANTS = {
     "N19 a later bound (30 dials)": ("    static let reconnectDials = 12", "    static let reconnectDials = 30"),
     "N20 the quiet line after the first dial": ("    static let reconnectQuietAfter = 3", "    static let reconnectQuietAfter = 1"),
     "N21 the quiet line never": ("        if failed >= reconnectQuietAfter {", "        if failed >= reconnectQuietAfter && false {"),
-    "N22 the stopped line never": ("        if failed >= reconnectDials { return \"Stopped trying to reach \\(mac). Tap it to try again.\" }\n", ""),
-    "N23 the Direct row's line lost": ("        return direct ? \"Reconnecting to \\(mac) directly\\u{2026}\" : \"Reconnecting to \\(mac)\\u{2026}\"",
-                                       "        return \"Reconnecting to \\(mac)\\u{2026}\""),
-    "N24 a stopped Desktop left stopped (the rule before)": ("        case .nothing, .desktop: return .ask",
-                                                             "        case .nothing: return .ask\n        case .desktop: return .leave"),
-    "N25 a failed pick retried": ("        case .window(let listed): return listed ? .leave : .askAfterWait",
-                                  "        case .window(let listed): return listed ? .ask : .askAfterWait"),
-    "N26 a closed window asked for at once": ("        case .window(let listed): return listed ? .leave : .askAfterWait",
-                                              "        case .window(let listed): return listed ? .leave : .ask"),
-    "N27 the 10 s spacing ignored": ("        guard sinceLastAuto > autoDesktopSpacing else { return .leave }\n", ""),
-    "N28 the spacing inclusive": ("        guard sinceLastAuto > autoDesktopSpacing else { return .leave }",
-                                  "        guard sinceLastAuto >= autoDesktopSpacing else { return .leave }"),
+    "N22 the stopped line never": ("        if failed >= reconnectDials { return String(localized: \"Stopped trying to reach \\(mac). Tap it to try again.\") }\n", ""),
+    "N23 the Direct row's line lost": ("        return direct ? String(localized: \"Reconnecting to \\(mac) directly\\u{2026}\") : String(localized: \"Reconnecting to \\(mac)\\u{2026}\")",
+                                       "        return String(localized: \"Reconnecting to \\(mac)\\u{2026}\")"),
+    "N24 a stopped Desktop left stopped (the rule before)": ("        case .nothing, .desktop:\n            if spaced { return .ask }",
+                                                             "        case .desktop: return .leave\n        case .nothing:\n            if spaced { return .ask }"),
+    "N25 a failed pick retried": ("            return listed ? .leave : .askAfterWait", "            return listed ? .ask : .askAfterWait"),
+    "N26 a closed window asked for at once": ("            return listed ? .leave : .askAfterWait", "            return listed ? .leave : .ask"),
+    "N27 the 10 s spacing ignored": ("        let spaced = sinceLastAuto > autoDesktopSpacing\n", "        let spaced = true\n"),
+    "N28 the spacing inclusive": ("        let spaced = sinceLastAuto > autoDesktopSpacing\n", "        let spaced = sinceLastAuto >= autoDesktopSpacing\n"),
+    # The Desktop that did not start (2026-10-28): the re-check when the spacing ends, and when it comes due.
+    "N29 no re-check (the rule before 2026-10-28: the black screen)": ("            return choseSinceLastAuto ? .leave : .askIn(min(autoDesktopSpacing, autoDesktopSpacing - sinceLastAuto))", "            return .leave"),
+    "N30 the re-check despite the person's choice since the request": ("            return choseSinceLastAuto ? .leave : .askIn(min(autoDesktopSpacing, autoDesktopSpacing - sinceLastAuto))", "            return .askIn(min(autoDesktopSpacing, autoDesktopSpacing - sinceLastAuto))"),
+    "N31 the re-check a whole spacing after the list, not when the spacing ends": ("            return choseSinceLastAuto ? .leave : .askIn(min(autoDesktopSpacing, autoDesktopSpacing - sinceLastAuto))", "            return choseSinceLastAuto ? .leave : .askIn(autoDesktopSpacing)"),
+    "N32 the re-check at once (a loop against a Mac that cannot start it)": ("            return choseSinceLastAuto ? .leave : .askIn(min(autoDesktopSpacing, autoDesktopSpacing - sinceLastAuto))", "            return choseSinceLastAuto ? .leave : .ask"),
+    "N33 a clock set back waits longer than the spacing": ("            return choseSinceLastAuto ? .leave : .askIn(min(autoDesktopSpacing, autoDesktopSpacing - sinceLastAuto))", "            return choseSinceLastAuto ? .leave : .askIn(autoDesktopSpacing - sinceLastAuto)"),
+    "N34 a window within the spacing re-checked too": ("            guard spaced else { return .leave }\n",
+                                                       "            guard spaced else { return .askIn(autoDesktopSpacing - sinceLastAuto) }\n"),
+    "N35 the re-check only for a Desktop stopped, not one that never started": (
+        "            if spaced { return .ask }\n            return choseSinceLastAuto",
+        "            if spaced { return .ask }\n            if watched == .nothing { return .leave }\n            return choseSinceLastAuto"),
+    "N36 the re-check asks while the Desktop streams": ("        nothingStreams && !choseSince && !askedSince\n", "        !choseSince && !askedSince\n"),
+    "N37 the re-check asks after the person chose": ("        nothingStreams && !choseSince && !askedSince\n", "        nothingStreams && !askedSince\n"),
+    "N38 the re-check asks after another automatic request": ("        nothingStreams && !choseSince && !askedSince\n", "        nothingStreams && !choseSince\n"),
+    "N39 the spacing 5 s": ("    static let autoDesktopSpacing = 10.0\n", "    static let autoDesktopSpacing = 5.0\n"),
     # Pairing at home (docs/home-pairing-plan.md, step 4): sessions and pairing at home over TLS (home.swift).
     "S4 pin: an open door's first connection plain": ("        case .open(nil): return .anyKey", "        case .open(nil): return .plainTCP"),
     "S4 pin: an open session's later connections take any key": ("        case .open(let seen?): return .key(seen)", "        case .open(let seen?): return seen.isEmpty ? .key(seen) : .anyKey"),
@@ -241,16 +253,59 @@ MUTANTS = {
     "S4 linkRows: the asked key goes to every row": ("        if let askedKey, askedKey == linkKey { return nil }\n", ""),
     "S4 linkRows: plain doors dialed": ("        return rows.filter { $0.door != .plain && !(askedKey != nil && $0.id == askedRow) }.map(\\.id)", "        return rows.filter { !(askedKey != nil && $0.id == askedRow) }.map(\\.id)"),
     "S4 linkRows: the asked row not left out": ("        return rows.filter { $0.door != .plain && !(askedKey != nil && $0.id == askedRow) }.map(\\.id)", "        return rows.filter { $0.door != .plain }.map(\\.id)"),
-    "S4 copy: over the cable dropped": ("            cable ? \"Pairing with \\(mac) over the cable\\u{2026}\" : \"Pairing with \\(mac)\\u{2026}\"", "            \"Pairing with \\(mac)\\u{2026}\""),
-    "S4 copy: removed says the old remote words": ("        static func removed(mac: String, device: String) -> String { \"\\(mac) removed this \\(device). Tap it to pair again.\" }", "        static func removed(mac: String, device: String) -> String { \"\\(mac) removed this \\(device). To use it again, pair it again.\" }"),
+    "S4 copy: over the cable dropped": ("            cable ? String(localized: \"Pairing with \\(mac) over the cable\\u{2026}\") : String(localized: \"Pairing with \\(mac)\\u{2026}\")", "            String(localized: \"Pairing with \\(mac)\\u{2026}\")"),
+    "S4 copy: removed says the old remote words": ("        static func removed(mac: String, device: String) -> String { String(localized: \"\\(mac) removed this \\(device). Tap it to pair again.\") }", "        static func removed(mac: String, device: String) -> String { String(localized: \"\\(mac) removed this \\(device). To use it again, pair it again.\") }"),
     "S4 copy: openOnMac names no menu": ("\"\\(mac) didn\\u{2019}t show a code. On the Mac, choose Pair iPhone or iPad\\u{2026} in the Sill menu, then tap \\(mac) again.\"", "\"\\(mac) didn\\u{2019}t show a code.\""),
+    # The reconnect of an unsaved Mac on an open door pinned to the key its lost session saw (home.swift: the
+    # security scan's finding 3, 2026-10-29), with the model of the glue.
+    "O1 reconnectTrust: any key again (as before the fix)": ("        if dial == .anyKey, let seen { return .open(seen: seen) }\n", ""),
+    "O2 reconnectTrust: a saved Mac's reconnect pinned to the seen key": (
+        "        if dial == .anyKey, let seen { return .open(seen: seen) }", "        if dial == .anyKey || dial == .pinned, let seen { return .open(seen: seen) }"),
+    "O3 reconnectKey: the lost session's key forgotten": ("        if case .open(let seen?) = trust { return seen }\n        return nil", "        return nil"),
+    "O4 homeEnd: another key at the pinned reconnect read as the ordinary end (dialed on)": (
+        "            if seen != nil, tls == pinRefused { return .otherKey }\n", ""),
+    "O5 homeEnd: an open session that saw no key ends otherKey too": (
+        "            if seen != nil, tls == pinRefused { return .otherKey }", "            if tls == pinRefused { return .otherKey }"),
+    "O6 homeEnd: otherKey read as pairingRequired": (
+        "            if seen != nil, tls == pinRefused { return .otherKey }", "            if seen != nil, tls == pinRefused { return .pairingRequired }"),
+    # The review of #255 (2026-10-29): a plain door under the name not dialed after a session that saw a key.
+    "O7 reconnectTrust: a plain door dialed plain after the session saw a key (DEBUG; as before the review)": (
+        "        if dial == .plain, seen != nil { return nil }\n", ""),
+    "O8 reconnectTrust: a plain door never dialed by any reconnect, a plain session's too": (
+        "        if dial == .plain, seen != nil { return nil }", "        if dial == .plain { return nil }"),
+    # The review of #255 (2026-10-29): a tap whose dial saw no key leaves the reconnect the earlier key under its name.
+    "O9 reconnectKey: a tap that saw no key drops the earlier key (any key again, as before the review)": (
+        "        if case .open(nil) = trust { return earlier }\n", ""),
+    "O10 reconnectKey: the earlier key over the key the session saw": (
+        "        if case .open(nil) = trust { return earlier }", "        if case .open = trust, let earlier { return earlier }"),
+    "O11 reconnectKey: the earlier key for a saved Mac's lost session too": (
+        "        if case .open(nil) = trust { return earlier }", "        if case .open(nil) = trust { return earlier }\n        if case .saved = trust { return earlier }"),
+    # A row keeps its TXT record while its result stays listed (records.swift: the cable pulled, 2026-10-27);
+    # a browser made again starts afresh (the review of #232); each result of a name keeps its own.
+    "T1 rowRecords: a result without a record reads as none (the rule undone, as before the fix)": (
+        "            next[item.key] = item.record ?? previous[item.key]", "            next[item.key] = item.record"),
+    "T2 rowRecords: a record kept after its result left the results": (
+        "        var next: [RowRecordKey: RowRecord] = [:], seen = Set<RowRecordKey>()",
+        "        var next: [RowRecordKey: RowRecord] = previous, seen = Set<RowRecordKey>()"),
+    "T3 rowRecords: the kept record wins over one that comes": (
+        "            next[item.key] = item.record ?? previous[item.key]", "            next[item.key] = previous[item.key] ?? item.record"),
+    "T4 rowRecords: a key listed twice read by its last entry": (
+        "        for item in listed where seen.insert(item.key).inserted {", "        for item in listed {"),
+    "T5 rowRecords: another result's record kept for one without": (
+        "            next[item.key] = item.record ?? previous[item.key]", "            next[item.key] = item.record ?? previous.values.first"),
+    "T6 rowRecords: a record kept across browsers (a browser made again no break, as #232 first had it)": (
+        "            next[item.key] = item.record ?? previous[item.key]",
+        "            next[item.key] = item.record ?? previous.first(where: { $0.key.name == item.key.name && $0.key.domain == item.key.domain })?.value"),
+    "T7 rowRecords: a record kept across domains (by browser and name alone)": (
+        "            next[item.key] = item.record ?? previous[item.key]",
+        "            next[item.key] = item.record ?? previous.first(where: { $0.key.browser == item.key.browser && $0.key.name == item.key.name })?.value"),
 }
 caught = 0
 for name, (old, new) in MUTANTS.items():
     assert orig.count(old) == 1, f"{name}: pattern found {orig.count(old)} times"
     path = os.path.join(OUT, "mutant.swift")
     open(path, "w").write(orig.replace(old, new))
-    b = subprocess.run(["swiftc", "-O", path, os.path.join(SP, "main.swift"), os.path.join(SP, "home.swift"), os.path.join(SP, "sleep.swift"), "-o", os.path.join(OUT, "mutant")],
+    b = subprocess.run(["swiftc", "-O", path, os.path.join(SP, "main.swift"), os.path.join(SP, "home.swift"), os.path.join(SP, "sleep.swift"), os.path.join(SP, "records.swift"), "-o", os.path.join(OUT, "mutant")],
                        capture_output=True, text=True)
     if b.returncode != 0:
         print(f"{name}: DOES NOT COMPILE\n{b.stderr[:800]}"); continue
