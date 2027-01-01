@@ -3,8 +3,7 @@ import AVFoundation
 import StreamProtocol
 
 /// The Mac client's picture: an NSView backed by an AVSampleBufferDisplayLayer, decoded by the
-/// shared `HEVCSampleFeed`, with the pointer sprite over it. The same API as the iOS app's view,
-/// since `StreamClient` (shared) makes and feeds it. Input is `StreamInputView`'s, which hosts this
+/// `HEVCSampleFeed`, with the pointer sprite over it. `StreamClient` makes and feeds it. Input is `StreamInputView`'s, which hosts this
 /// view. Flipped, so y grows down as in the video frame. Main thread but for the feed.
 final class HEVCDisplayView: NSView {
     private let displayLayer = AVSampleBufferDisplayLayer()

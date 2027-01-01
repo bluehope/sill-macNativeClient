@@ -1,5 +1,4 @@
-/// The shared StreamClient tells the iPad's menu bar when the Mac's top level changes (the iOS app's
-/// MacMenuHub); here the menu bar (MainMenu) rebuilds from it.
+/// StreamClient says here that the other Mac's top level changed, and the menu bar (MainMenu) rebuilds from it.
 final class MacMenuHub {
     static let shared = MacMenuHub()
     var onChange: ((StreamClient) -> Void)?

@@ -26,7 +26,7 @@ enum MacInputTest {
         // A test host on this Mac's loopback, or the one host `-SillInputTestHost <address>` names (a
         // synthetic host on another Mac, for a test between two Macs); never one with a version.
         let named = UserDefaults.standard.string(forKey: "SillInputTestHost")
-        guard view.client.hostVersion == nil, case .hostPort(let host, _)? = view.client.connection?.endpoint,
+        guard view.client.hostVersion == nil, case .hostPort(let host, _)? = view.client.link?.endpoint,
               let address = "\(host)".split(separator: "%").first.map(String.init),
               ["127.0.0.1", "::1", "localhost"].contains(address) || address == named else {
             print("input test: refused: only a test host on this Mac's loopback, or the one -SillInputTestHost names")

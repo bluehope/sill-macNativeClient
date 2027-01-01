@@ -40,6 +40,7 @@ let package = Package(
         // VirtualDisplayProbe links the host's VirtualDisplay.swift; Sources/MacClient has the
         // AppKit and SwiftUI side.
         .executableTarget(name: "MacClient", dependencies: ["StreamProtocol"]),
+        .testTarget(name: "MacClientTests", dependencies: ["StreamProtocol", "MacClient"]),
         // A Dock icon for one of the other Mac's apps: Sill Viewer carries it in Contents/Helpers and
         // makes a named copy per remote app (DockProxies).
         .executableTarget(name: "SillDockProxy"),

@@ -76,13 +76,11 @@ final class StreamInputView: NSView {
         client.onPointerChange = { [weak self] p in self?.display.setPointer(p) }
         display.onVideoSizeChangedForInput = { [weak self] in
             guard let self else { return }
-            self.client.pointerFrameChanged()
             self.window?.invalidateCursorRects(for: self)
             #if DEBUG
             MacInputTest.runIfAsked(self)   // -SillInputTest 1
             #endif
         }
-        client.renderPointer()
         // A button let go where this view never hears of it: the view moved to another window while
         // the button was held (the host switched streams under a press), so AppKit sent the up to
         // nowhere, and the other Mac kept the button down, every later click read as that button's
@@ -182,7 +180,7 @@ final class StreamInputView: NSView {
         viewportWork?.cancel()
         guard client.connected, bounds.width > 0, bounds.height > 0 else { return }
         client.sendViewport(Viewport(width: Double(bounds.width), height: Double(bounds.height), scale: textScale,
-                                     fps: StreamClient.wantedFPS(remote: client.awayCapsFrameRate)))
+                                     fps: StreamClient.wantedFPS()))
     }
 
     // MARK: Holding input through a switch
@@ -543,15 +541,15 @@ extension StreamInputView {
             defer { if isFolder { try? FileManager.default.removeItem(at: url) } }
             guard let handle = try? FileHandle(forReadingFrom: url),
                   let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(UInt64.init),
-                  total + size <= FileChunk.maxTotal else { continue }
+                  total + size <= DroppedChunk.maxTotal else { continue }
             total += size
             let id = UInt32.random(in: 1...UInt32.max)
             if isFolder { folders.append(id) }
             let name = isFolder ? original.lastPathComponent + ".zip" : url.lastPathComponent
             var offset: UInt64 = 0
             repeat {
-                let bytes = (try? handle.read(upToCount: FileChunk.maxBytes)) ?? Data()
-                client.send(.fileChunk, payload: FileChunk.pack(id: id, name: name, total: size, offset: offset, bytes: bytes))
+                let bytes = (try? handle.read(upToCount: DroppedChunk.maxBytes)) ?? Data()
+                client.send(.fileChunk, payload: DroppedChunk.pack(id: id, name: name, total: size, offset: offset, bytes: bytes))
                 offset += UInt64(bytes.count)
                 if bytes.isEmpty { break }
             } while offset < size
@@ -667,7 +665,7 @@ final class FilePromises: NSObject, NSFilePromiseProviderDelegate, @unchecked Se
     }
 
     private func chunk(_ data: Data) {
-        guard let c = FileChunk.unpack(data) else { return }
+        guard let c = DroppedChunk.unpack(data) else { return }
         lock.lock()
         guard var w = writing[c.id], c.offset == w.written else { lock.unlock(); return }
         if c.offset == 0 { w.total = c.total }   // the size as sent: a folder's zip is only known then

@@ -16,7 +16,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     init(app: AppDelegate) {
         self.app = app
         super.init()
-        let image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: "Sill Viewer")
+        let image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: ViewerApp.name)
         image?.isTemplate = true
         item.button?.image = image
         let menu = NSMenu()
@@ -69,7 +69,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(loginItem())
-        menu.addItem(action("Quit Sill Viewer") { NSApp.terminate(nil) })
+        menu.addItem(action("Quit \(ViewerApp.name)") { NSApp.terminate(nil) })
     }
 
     // MARK: Windows
@@ -97,7 +97,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         // By app, as the Dock groups them: the app opens all its windows; each window opens alone.
         var appOrder: [String] = []
         var byApp: [String: [WindowInfo]] = [:]
-        for w in client.orderedWindows {
+        for w in client.windows {
             if byApp[w.bundleID] == nil { appOrder.append(w.bundleID) }
             byApp[w.bundleID, default: []].append(w)
         }
@@ -144,7 +144,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     // MARK: Settings (kind 17, as the other Mac's own menu has them)
 
     private func settingsItems(into menu: NSMenu) {
-        guard let s = client.settings.displayed else {
+        guard let s = client.hostSettings else {
             menu.addItem(note(client.hostVersion == nil && client.connectedAt.map({ Date().timeIntervalSince($0) > 2 }) == true
                               ? "Update Sill on \(client.macName) to change its settings here" : "Reading \(client.macName)’s settings…"))
             return
@@ -182,7 +182,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 self?.client.changeSettings(HostSettingsChange(directWireless: !direct))
             })
         }
-        if let problem = client.settingsProblem { menu.addItem(note(problem)) }
     }
 
     // MARK: Gestures and keys

@@ -942,6 +942,7 @@ mackey	SillClient.captureSystemShortcuts	SystemKeyTap.swift	claimed	#66 mac-clie
 mackey	SillClient.dockIcons	DockProxies.swift	claimed	#66 mac-client	
 mackey	SillClient.lastMac	AppDelegate.swift	claimed	#66 mac-client	
 mackey	SillClient.playSound	AudioPlayer.swift	claimed	#66 mac-client	
+mackey	SillClient.savedMacs	SavedMacs.swift	claimed	mac-client-link	
 mackey	SillClient.shareClipboard	ClipboardSync.swift	claimed	#66 mac-client	
 mackey	syncFolder	HostSettings.swift	main	main	
 mackey	terminalPairing	HostSettings.swift	main	main	

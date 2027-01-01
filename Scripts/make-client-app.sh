@@ -23,7 +23,10 @@ for a in "$@"; do
 done
 swift build -c "$config" --product SillClient
 swift build -c "$config" --product SillDockProxy
-app=".build/Sill Viewer.app"
+name="${SILL_CLIENT_NAME:-Sill Viewer}"
+id="${SILL_CLIENT_ID:-me.saffer.sill.client}"   # with a name, for a build to try beside another (ViewerApp)
+if [ "$id" != me.saffer.sill.client ] && [ "$name" = "Sill Viewer" ]; then echo "error: SILL_CLIENT_ID needs SILL_CLIENT_NAME" >&2; exit 2; fi
+app=".build/$name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp ".build/$config/SillClient" "$app/Contents/MacOS/SillClient"
@@ -48,6 +51,15 @@ cat > "$helper/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+if [ "$id" != me.saffer.sill.client ]; then
+    for c in "Set :CFBundleIdentifier $id" "Set :CFBundleName $name" "Set :CFBundleDisplayName $name" "Add :SillViewerID string $id" \
+             "Delete :CFBundleURLTypes"; do   # sill:// links stay the standard app's
+        /usr/libexec/PlistBuddy -c "$c" "$app/Contents/Info.plist"
+    done
+    for c in "Set :CFBundleIdentifier $id.dock" "Add :SillViewerID string $id" "Add :SillViewerName string $name"; do
+        /usr/libexec/PlistBuddy -c "$c" "$helper/Contents/Info.plist"
+    done
+fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" "$app/Contents/Info.plist"
 if [ -f .build/Sill.app/Contents/Resources/AppIcon.icns ]; then
     cp .build/Sill.app/Contents/Resources/AppIcon.icns "$app/Contents/Resources/"

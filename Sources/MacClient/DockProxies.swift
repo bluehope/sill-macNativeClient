@@ -88,8 +88,8 @@ final class DockProxies {
         }
     }
 
-    private static let stateName = Notification.Name("me.saffer.sill.client.dock.state")
-    private static let actionName = Notification.Name("me.saffer.sill.client.dock.action")
+    private static let stateName = Notification.Name("\(ViewerApp.id).dock.state")
+    private static let actionName = Notification.Name("\(ViewerApp.id).dock.action")
 
     /// The remote apps with a window open here now, by bundle ID.
     func sync(_ apps: [String: AppWindows]) {
@@ -254,7 +254,7 @@ final class DockProxies {
 
     private static var folder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Sill Viewer/Dock", isDirectory: true)
+            .appendingPathComponent("\(ViewerApp.name)/Dock", isDirectory: true)
     }
 
     /// A safe bundle ID part and file name from a remote app's bundle ID.
@@ -286,7 +286,7 @@ final class DockProxies {
             guard var plist = NSDictionary(contentsOf: plistURL) as? [String: Any] else { return nil }
             plist["CFBundleName"] = name
             plist["CFBundleDisplayName"] = name
-            plist["CFBundleIdentifier"] = "me.saffer.sill.client.dock.\(slug(app))"
+            plist["CFBundleIdentifier"] = "\(ViewerApp.id).dock.\(slug(app))"
             plist["SillRemoteApp"] = app   // a copy kept in the Dock and clicked starts with no arguments
             (plist as NSDictionary).write(to: plistURL, atomically: true)
             try fm.createDirectory(at: dest.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)

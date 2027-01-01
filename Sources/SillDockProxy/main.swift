@@ -16,8 +16,11 @@ import CryptoKit
 // there); it quits if nothing comes of it within two minutes.
 
 final class Proxy: NSObject, NSApplicationDelegate {
-    static let stateName = Notification.Name("me.saffer.sill.client.dock.state")
-    static let actionName = Notification.Name("me.saffer.sill.client.dock.action")
+    /// The viewer this copy belongs to (ViewerApp, in its Info.plist).
+    static let viewerID = Bundle.main.object(forInfoDictionaryKey: "SillViewerID") as? String ?? "me.saffer.sill.client"
+    static let viewerName = Bundle.main.object(forInfoDictionaryKey: "SillViewerName") as? String ?? "Sill Viewer"
+    static let stateName = Notification.Name("\(viewerID).dock.state")
+    static let actionName = Notification.Name("\(viewerID).dock.action")
 
     let app: String
     var viewer: pid_t?
@@ -88,8 +91,6 @@ final class Proxy: NSObject, NSApplicationDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in if self?.heard == false { NSApp.terminate(nil) } }
     }
-
-    static let viewerID = "me.saffer.sill.client"
 
     /// Sill Viewer gone: so is this.
     private func watch(_ pid: pid_t) {
@@ -190,7 +191,7 @@ final class Proxy: NSObject, NSApplicationDelegate {
     /// Sill Viewer's folder of copies (each in a folder of its own), where the token and the state are.
     private var folder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Sill Viewer/Dock", isDirectory: true)
+            .appendingPathComponent("\(Proxy.viewerName)/Dock", isDirectory: true)
     }
     /// DockProxies.slug: this app's state file's name.
     private var slug: String {

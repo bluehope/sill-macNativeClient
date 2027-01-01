@@ -45,7 +45,7 @@ final class MainMenu: NSObject {
     }
 
     private func appMenu() -> NSMenuItem {
-        let name = "Sill Viewer"
+        let name = ViewerApp.name
         let menu = NSMenu(title: name)
         menu.addItem(withTitle: "About \(name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         menu.addItem(.separator())

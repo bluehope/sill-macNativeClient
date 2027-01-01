@@ -3,7 +3,7 @@ import CoreMedia
 import QuartzCore
 import StreamProtocol
 
-/// The stream's decoding, shared by the iOS app's and the Mac client's display views: the host's
+/// The stream's decoding, for every window of the Mac client: the host's
 /// HEVC parameter sets become a format description, each frame a sample buffer shown as soon as it
 /// decodes, into an AVSampleBufferDisplayLayer, which decodes HEVC in hardware itself. Nothing
 /// here draws; the views own the layer, the pointer sprite and the layout.

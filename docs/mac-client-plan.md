@@ -1,5 +1,8 @@
 # Sill Viewer: a Mac controlling another Mac
 
+This is the plan and the record of #66 as it was in October 2026. What of it runs on today's main is in
+`docs/steps/2027-01-02-mac-client-on-main.md`.
+
 Goal (2026-10-11): a Mac app that connects to another Mac's Sill (Sill.app or `SillHost`), shows
 its windows with the same low-latency HEVC stream and sends mouse, keyboard and trackpad input back;
 Apple frameworks only, no servers, the iOS app's session code reused rather than copied, and the

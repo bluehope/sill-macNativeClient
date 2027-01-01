@@ -17,7 +17,7 @@ enum MacMenus {
                 guard let id = row.id else { continue }
                 let item = NSMenuItem(title: row.title, action: nil, keyEquivalent: "")
                 item.submenu = Loader.menu(title: row.title, client: client) { client, done in
-                    client.fetchTopMenu(id: id, title: row.title, builtVersion: version, completion: done)
+                    client.fetchTopMenu(id: id, title: row.title, completion: done)
                 }
                 item.isEnabled = row.enabled && !state.stale
                 out.append(item)
@@ -146,7 +146,7 @@ extension MacMenus {
         tested = true
         print("menus test: top level \(client.menus.menus.map(\.title)), opening \(row.title)")
         let menu = Loader.menu(title: row.title, client: client) { client, done in
-            client.fetchTopMenu(id: id, title: row.title, builtVersion: version, completion: done)
+            client.fetchTopMenu(id: id, title: row.title, completion: done)
         }
         menu.delegate?.menuWillOpen?(menu)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

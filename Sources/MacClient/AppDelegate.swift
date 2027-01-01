@@ -9,7 +9,6 @@ import StreamProtocol
 /// up, and from the status item.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let client = StreamClient()
-    private let reporter = ClientStatsReporter()
     private(set) lazy var windows = StreamWindows(client: client)
     private(set) lazy var mainMenu = MainMenu(client: client)
     private var status: StatusMenu?
@@ -20,7 +19,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         client.picksDesktopItself = false   // the user's windows to open; the Desktop once, on connecting
-        reporter.attach(to: client)
         mainMenu.install()
         status = StatusMenu(app: self)
         clipboardSync = ClipboardSync(client: client)
@@ -30,9 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { self?.connectedChanged(connected) }
         }.store(in: &subscriptions)
         client.startBrowsing()
-        client.startRemote()
         #if DEBUG
-        client.connectFromLaunchArgument()   // -SillConnect host:port, for the off-Bonjour test hosts
         #endif
         if let last = UserDefaults.standard.string(forKey: Self.lastMacKey), !client.connected, client.reconnectAtLaunch(last) {
             // Back to the Mac it was connected to when it quit, without a window in the way (it may be
