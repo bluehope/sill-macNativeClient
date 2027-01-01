@@ -236,6 +236,16 @@ public enum StreamMessageKind: UInt8 {
                              // one that the Mac's window list names (`macKeys`); host → that device JSON MacKeyAnswer, one for
                              // each ask, and a toggle it asked about that changed since. Only from a paired device; refused
                              // while the Mac is locked. A press is a person at the device, a look is not (DisplayWake)
+    case macText = 200       // Mac lab only, negotiated through WindowList and Viewport
+    case macSurfaces = 203
+    case macSurfaceFrame = 204
+    case macSurfaceInput = 205
+    case macQoE = 206
+    case macTextRef = 207
+    case macTextMiss = 208
+    case macFileDrag = 209    // Optional native drag control. The regular file channel owns all bytes.
+    case macProgress = 202   // generation and last HEVC stamp, optional negotiated queue suffix
+    case macReceipt = 201    // Echo the exact frame stamp after renderer admission
     case unknown = 255       // never sent: what parseHeader yields for a kind this build does not know
 }
 
@@ -275,7 +285,7 @@ public struct StreamMessage {
     /// What a device takes from a host in one message of `kind`.
     public static func maxHostPayload(for kind: StreamMessageKind) -> Int {
         switch kind {
-        case .frame: return maxFramePayload
+        case .frame, .macSurfaceFrame: return maxFramePayload
         case .clipboard: return maxClipboardPayload
         default: return maxOtherHostPayload
         }

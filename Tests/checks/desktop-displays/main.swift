@@ -126,6 +126,8 @@ eq(D.role(vendor: 0x756e6b6e, product: 0x0001, madeByStage: false), .screen, "'u
 eq(D.role(vendor: 0x10AC, product: 0xA0C4, madeByStage: false), .screen, "a Dell: a screen")
 eq(D.role(vendor: 0, product: 0, madeByStage: false), .screen, "a display that reads vendor 0 and the stage did not make: a screen (online decides)")
 eq(D.sillVendor, 0x5111, "Sill's vendor, the stage's since 2026-09-22 (VirtualStage.vendorID)")
+eq(D.role(vendor: 0x5111, product: 0x7479, madeByStage: false), .stage, "auxiliary capture cannot retire headless Desktop")
+eq(D.role(vendor: 0x10ac, product: 0x7479, madeByStage: false), .screen, "other vendors keep their physical screen role")
 eq(D.stageProduct, 0x0001, "the stage's product (VirtualStage.productID)")
 eq(D.desktopProduct, 0x0002, "the Desktop's product (docs/virtual-desktop-plan.md §7)")
 // Phase 1: Sill's Desktop display is no stop. PHASE 2 makes it the Virtual Desktop's last stop (candidates' marked line),

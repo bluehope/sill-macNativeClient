@@ -20,7 +20,16 @@ func check(_ ok: Bool, _ what: @autoclosure () -> String) {
 // MARK: The roles and their identities (macOS remembers a display by them: they never change)
 
 let stage = SillDisplayRole.stage, desktop = SillDisplayRole.desktop
-check(SillDisplayRole.allCases == [.stage, .desktop], "two roles, the stage's and the Desktop's: \(SillDisplayRole.allCases)")
+let slots = (1...UInt32(MacSurface.sideLimit)).map { SillDisplayRole.auxiliary($0) }
+check(SillDisplayRole.allCases == [.stage, .desktop] + slots, "stage, desktop and every negotiated side slot exactly once")
+for (index, role) in slots.enumerated() {
+    check(role.name == "Sill 7479 · \(index + 1)" && role.serial == 747901 + UInt32(index)
+          && role.vendor == 0x5111 && role.product == 0x7479, "unchanged auxiliary identity")
+    check(DesktopDisplays.role(vendor: role.vendor, product: role.product, madeByStage: false) == .stage,
+          "an auxiliary screen cannot become a regular desktop stop")
+    check(role.rawValue == "auxiliary" && DisplayMakeGuard.launchLine(marker: DisplayMakeGuard.marker(role: role.rawValue, at: Date()), stops: 1)?.contains("its auxiliary display") == true,
+          "an auxiliary make has a readable guard")
+}
 check(stage.name == "Sill" && stage.vendor == 0x5111 && stage.product == 0x0001 && stage.serial == 1,
       "the stage's display is milestone 3's \"Sill\", vendor 0x5111, product 0x0001, serial 1: \(stage.name) \(stage.vendor) \(stage.product) \(stage.serial)")
 check(desktop.name == "Sill Desktop" && desktop.vendor == 0x5111 && desktop.product == 0x0002 && desktop.serial == 2,
@@ -33,11 +42,11 @@ check(DesktopDisplays.role(vendor: desktop.vendor, product: desktop.product, mad
       "the Desktop's display reads as Sill's Desktop display")
 check(DesktopDisplays.role(vendor: desktop.vendor, product: desktop.product, madeByStage: true) == .sillDesktop,
       "the Desktop's display is never taken for the stage's, even at an ID the stage once had")
-check(Set(SillDisplayRole.allCases.map { "\($0.vendor)/\($0.product)/\($0.serial)" }).count == 2, "no two roles share an identity")
+check(Set(SillDisplayRole.allCases.map { "\($0.vendor)/\($0.product)/\($0.serial)" }).count == 2 + slots.count, "no two roles share an identity")
 // One made beside another of its role for a number of its own (DisplayNumbers, #357): another serial each, since macOS makes no
 // second display of one identity; vendor and product, which say the role, stay.
 check(stage.serial(beside: 0) == stage.serial && desktop.serial(beside: 0) == desktop.serial, "the first has the role's own serial")
-check(Set(SillDisplayRole.allCases.flatMap { r in (0..<3).map { r.serial(beside: $0) } }).count == 6, "three of each role, six serials")
+check(Set(SillDisplayRole.allCases.flatMap { r in (0..<3).map { r.serial(beside: $0) } }).count == 3 * (2 + slots.count), "three unique serials for each role")
 check(desktop.serial(beside: 0, hdr: true) != desktop.serial && Set((0..<3).flatMap { [desktop.serial(beside: $0), desktop.serial(beside: $0, hdr: true)] }).count == 6,
       "an HDR display is another one to macOS, whatever stands beside it")
 // The guard's marker names the role, and the next launch reads it (DisplayMakeGuard.parse, launchLine).
@@ -227,7 +236,8 @@ func comesBefore(_ a: String, _ b: String) -> Bool {
     return x.upperBound <= y.lowerBound
 }
 check(comesBefore("guard await headlessDisplaySettled() else { return }", "let hdr = HDRPolicy.displayHDR(hdrSeen(making: true))")
-      && comesBefore("let hdr = HDRPolicy.displayHDR(hdrSeen(making: true))", "displays.willMake(.desktop)") && noScreen.contains("refreshHz: Double(hz), hdr: hdr)"),
+      && comesBefore("let hdr = HDRPolicy.displayHDR(hdrSeen(making: true))", "displays.willMake(.desktop)") && noScreen.contains("let room = macBacking(asked, follows: followsMacDesktop)")
+      && noScreen.contains("refreshHz: Double(hz), backing: (room.wide, room.high), hdr: hdr)"),
       "a Mac with no screen: its display by the Virtual Desktop's rule, once the devices said their hellos and the displays settled")
 check(noScreen.components(separatedBy: "if hdr { await makeHeadlessWithoutHDR(").count == 3 && comesBefore("if hdr { await makeHeadlessWithoutHDR(\"\\(error)\"); return }", "could not create virtual display")
       && coordinator.contains("        hdrDisplayRefused = true\n        await ensureHeadlessDisplayIfNeeded()\n"), "one that can't be made HDR is made ordinary: such a Mac never goes without")
@@ -236,7 +246,8 @@ check(coordinator.contains("if desktopLife.role == .headless, displayGuard?.hold
 check(coordinator.contains("made = try displays.make(.desktop, widthPt: asked.widthPt, heightPt: asked.heightPt, scale: asked.scale, refreshHz: Double(hz),"),
       "the Virtual Desktop is made by SillDisplays, as the Desktop's display")
 check(coordinator.contains("refreshHz: Double(hz),\n                                     backing: (backing.wide, backing.high), hdr: hdr)")
-      && coordinator.contains("let backing = VirtualDesktopSize.backing(made: asked, follows: follows)"),
+      && coordinator.contains("let backing = macBacking(asked, follows: follows)")
+      && coordinator.contains("var room = VirtualDesktopSize.backing(made: size, follows: follows)\n        if follows && followsMacDesktop { room.wide = max(5120, room.wide) }\n        return room"),
       "the Virtual Desktop is made with the backing its follow in place needs (VirtualDesktopSize.backing)")
 // Rule A (Noah, 2026-11-24): its size is the space the device's picture has, the viewport's panel, as the stage fits a
 // window to it; never the room (Full Screen's whether the controls show or not), which only tells a turn from a tap.
@@ -260,15 +271,35 @@ check(occurrences("VirtualDesktopSize.cause(roomBefore: before?.room", coordinat
       "the room tells a turn from a tap, from the device's viewport before and this one")
 check(coordinator.contains("guard VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, virtualDesktopShown,"),
       "its device's space is followed only while it shows (a window's arrangement never resizes it)")
-// Its size changes in place only in the coordinator's follow (driveInPlace), through VirtualDisplay's applyModes and
+let side = source("Sources/SillHost/MacSurfaces.swift")
+check(coordinator.contains("MacSurfaces(server, displays)") && !side.contains("VirtualDisplay(name:")
+      && !side.contains(".destroy()") && !side.contains(".removeAll()"), "side slots share the manager and never tear down all roles")
+check(side.contains("for slot in SillDisplayRole.slots { displays.remove(.auxiliary(slot)) }")
+      && side.contains("displays.onLost[.auxiliary(slot)]") && side.contains("owner === peer")
+      && side.contains("if let id, owner.map(ObjectIdentifier.init) != id { return }"), "drop only slots owned by the departing connection")
+check(side.contains("display = try displays.auxiliary(slot, size: size)")
+      && side.contains("let up = await displays.waitUntilUp(display, as: role, mayMake: { false })")
+      && side.contains("up.online, up.shares == nil")
+      && side.contains("await displays.waitUntilListed(display, as: role)")
+      && side.contains("!Task.isCancelled, displays.display(role) === display, display.hasRequestedMode"),
+      "an auxiliary must still be owned, unique, online, listed and at the requested mode")
+check(manager.contains("guard !guardHolds else { throw CancellationError() }\n        willMake(role)\n        return try make(role, widthPt: size.width, heightPt: size.height, refreshHz: 60,")
+      && manager.contains("backing: (wide: 5120, high: 2880)") && manager.contains("guard SillDisplayRole.slots.contains(slot)")
+      && manager.contains("let role = SillDisplayRole.auxiliary(slot)"), "bounded guarded auxiliary make at 5K capacity")
+check(manager.contains("if current.widthPt != size.width || current.heightPt != size.height {\n                guard try current.applyModes([size]) else { throw CancellationError() }\n                listedBy[role] = nil")
+      && occurrences(".applyModes(", manager) == 1 && !manager.contains(".switchToListed(")
+      && side.contains("failed(entry, keepDisplay: displays.exists(role))")
+      && side.contains("if !keepDisplay, let slot = entry.spec.slot { displays.remove(.auxiliary(slot)) }"),
+      "one in-place auxiliary resize path, a refusal retains the old slot")
+// The desktop changes in place only in the coordinator's follow (driveInPlace), through VirtualDisplay's applyModes and
 // switchToListed, and its rate (Noah, 2026-12-20) only in the rate's follow (followVirtualDesktopRateInPlace), through
 // applyModes with the size the machine has: never elsewhere in the host.
-check(hostFiles.filter { $0 != "VirtualDisplay.swift" && $0 != "StreamCoordinator.swift"
+check(hostFiles.filter { $0 != "VirtualDisplay.swift" && $0 != "StreamCoordinator.swift" && $0 != "SillDisplays.swift"
                          && (source("Sources/SillHost/\($0)").contains(".applyModes(") || source("Sources/SillHost/\($0)").contains(".switchToListed(")) }.isEmpty
       && occurrences(".applyModes(", coordinator) == 3 && occurrences(".switchToListed(", coordinator) == 1
       && coordinator.contains("answered = (try? d.applyModes([mode(s)], refreshHz: Double(rate))) ?? false")
       && coordinator.contains("answered = (try? d.applyModes([VirtualDisplay.ModeSize(width: s.widthPt, height: s.heightPt)], refreshHz: Double(rate))) ?? false"),
-      "a display changes in place only in the coordinator's two follows (its size, its rate) and its change of Color")
+      "outside the one auxiliary path, a display changes in place only in the coordinator's two follows (its size, its rate) and its change of Color")
 check(coordinator.contains("        displays.willMake(.desktop)\n        let t0 = CFAbsoluteTimeGetCurrent()\n        if testVirtualDesktop {"),
       "its marker is written just before it is made, or said to be")
 check(coordinator.contains("let up = await displays.waitUntilUp(made, as: .desktop, timeout: 3, mayMake: { !lockReading.locked })\n        let newDisplay = up.display\n"), "it is waited for there")

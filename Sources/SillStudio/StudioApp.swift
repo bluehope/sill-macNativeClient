@@ -1,0 +1,88 @@
+import AppKit
+import SwiftUI
+
+@MainActor final class StudioDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let model = StudioModel()
+    private let popover = NSPopover()
+    private var item: NSStatusItem?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.item = item
+        item.button?.title = " 7547"
+        item.button?.imagePosition = .imageLeading
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(rootView: Dashboard(model: model))
+        popover.contentSize = NSSize(width: 364, height: 536)
+        model.updated = { [weak self] in self?.refresh() }
+        refresh()
+        let events = NSWorkspace.shared.notificationCenter
+        for event in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification] {
+            events.addObserver(self, selector: #selector(hidePrivateInfo), name: event, object: nil)
+        }
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(hidePrivateInfo),
+            name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        if CommandLine.arguments.contains("--start-host") { model.start() }
+        if !CommandLine.arguments.contains("--standby") { show() }
+    }
+
+    private func refresh() {
+        let icon = (model.conflict || model.state.needsInputPermission) ? "exclamationmark.triangle" :
+            (model.state.online > 0 ? "display.2" : (model.state.ready ? "macstudio.fill" : "macstudio"))
+        let button = item?.button
+        button?.image = NSImage(systemSymbolName: icon, accessibilityDescription: "Sill Studio 7547")
+            ?? NSImage(systemSymbolName: "display", accessibilityDescription: "Sill Studio 7547")
+        button?.toolTip = "Sill Studio 7547 · \(model.state.statusLine)"
+    }
+    private func show() {
+        guard let button = item?.button, !popover.isShown else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.sharingType = .none
+    }
+    @objc private func togglePanel() {
+        if popover.isShown { popover.performClose(nil) } else { show() }
+    }
+    @objc private func hidePrivateInfo(_ note: Notification) {
+        model.send(.cancel)
+        popover.performClose(nil)
+    }
+    func popoverDidClose(_ notification: Notification) { model.confirmation = nil }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        show()
+        return true
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.terminate()
+    }
+}
+
+@main
+struct StudioApp {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        if CommandLine.arguments.dropFirst().first == "--studio-engine" {
+            // No standalone engine on accidental invocation or with a terminal as stdin.
+            var peer = sockaddr_un()
+            var length = socklen_t(MemoryLayout<sockaddr_un>.size)
+            let result = withUnsafeMutablePointer(to: &peer) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    getpeername(STDIN_FILENO, $0, &length)
+                }
+            }
+            guard result == 0, peer.sun_family == AF_UNIX else { exit(2) }
+            app.setActivationPolicy(.prohibited)
+            let engine = Engine()
+            app.delegate = engine
+            withExtendedLifetime(engine) { app.run() }
+        } else {
+            app.setActivationPolicy(.accessory)
+            let delegate = StudioDelegate()
+            app.delegate = delegate
+            withExtendedLifetime(delegate) { app.run() }
+        }
+    }
+}

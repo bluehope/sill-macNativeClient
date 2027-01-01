@@ -113,6 +113,14 @@ package final class HostIdentity: @unchecked Sendable {
                            cableAsks: Bool = false) -> NWTXTRecord? {
         guard let tag = RecognitionTag.make(recognitionKey: recognitionKey) else { return nil }
         var entries = [RecognitionTag.txtKey: tag]
+        if let value = ProcessInfo.processInfo.environment["SILL_DISCOVERY_PORT"],
+           let port = UInt16(value), port > 0 {
+            entries["nativeport"] = String(port)
+            if let build = ProcessInfo.processInfo.environment["SILL_DISCOVERY_BUILD"],
+               (1...9).contains(build.count), build.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                entries["nativebuild"] = build
+            }
+        }
         if let p { entries[HomeDoorTXT.key] = p }
         if let v { entries[VersionTXT.key] = v }
         if cableAsks { entries[CableTXT.key] = CableTXT.asks }

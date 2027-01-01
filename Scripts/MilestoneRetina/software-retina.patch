@@ -1,0 +1,101 @@
+diff --git a/Sources/SillHost/CaptureScale.swift b/Sources/SillHost/CaptureScale.swift
+index 34e77808..ae9871f1 100644
+--- a/Sources/SillHost/CaptureScale.swift
++++ b/Sources/SillHost/CaptureScale.swift
+@@ -30,6 +30,17 @@ import Foundation
+ ///
+ /// Pure: Foundation and CoreGraphics, checked on its own with swiftc (Tests/checks/capture-scale).
+ enum CaptureScale {
++    // A real software fallback stays at 1x. Only a screenless loopback fixture
++    // that forced the software encoder may exercise the full Retina path.
++    static func testSoftwareRetina(loopbackOnly: Bool, screenless: Bool, forcedSoftware: Bool,
++                                   environment: [String: String]) -> Bool {
++        loopbackOnly && screenless && forcedSoftware && environment["SILL_TEST_SOFTWARE_RETINA"] == "1"
++    }
++
++    static func knob(_ requested: CGFloat, software: Bool, testRetina: Bool) -> CGFloat {
++        software && !testRetina ? min(requested, 1) : requested
++    }
++
+     /// The scale of Sill's own virtual display, which VirtualStage makes at 2x (HiDPI): what a staged
+     /// window's capture is held to, decided before the display exists. macOS kept it at 2x for every
+     /// size but one with both sides under 800 points, five times in Sill.log an 800×832-point display at
+diff --git a/Sources/SillHost/StreamCoordinator.swift b/Sources/SillHost/StreamCoordinator.swift
+index 74df7013..16f5397b 100644
+--- a/Sources/SillHost/StreamCoordinator.swift
++++ b/Sources/SillHost/StreamCoordinator.swift
+@@ -128,6 +128,7 @@ package final class StreamCoordinator {
+     /// encoder, the launch probe never runs and the re-check never starts, so no test touches the
+     /// Mac's one hardware encoder while Noah streams (PointerTestHooks).
+     private let softwareOnly: Bool
++    private let testSoftwareRetina: Bool
+     /// The most the software encoder is asked for: 60, or what that hook says.
+     private let softwareMost: Int
+     /// The TEST ONLY hooks' lines (PointerTestHooks, InputInjector.testInputLog, `keyframeIgnoreHook`,
+@@ -1086,6 +1087,9 @@ package final class StreamCoordinator {
+         }
+         // The test pattern is for test clients, not devices.
+         server = try StreamServer(advertise: !synthetic, home: home, testHooks: testHooks)
++        testSoftwareRetina = CaptureScale.testSoftwareRetina(loopbackOnly: server.loopbackOnly,
++            screenless: noScreen.on, forcedSoftware: software.on, environment: env)
++        if testSoftwareRetina { print("Test capture: software follows Resolution (SILL_TEST_SOFTWARE_RETINA)") }
+         server.macName = macName                           // the update goodbye names this Mac (DeviceGate)
+         server.testCableMbps = cable.mbps                  // TEST ONLY: SILL_TEST_CABLE_MBPS
+         // TEST ONLY: SILL_TEST_LINK, a slow, late and lossy link for every device of a host on loopback alone.
+@@ -2329,7 +2333,7 @@ package final class StreamCoordinator {
+         if active == .desktop, new.headlessDisplay, headlessRaise(wanted: effective) != nil { return true }
+         let newFPS = streamRate(for: active, wanted: effective)
+         let pair = new.effective(away: away)
+-        let newScale = useSoftwareEncoder ? min(pair.captureScale, 1.0) : pair.captureScale
++        let newScale = captureScale(for: pair.captureScale)
+         if newFPS != fps || newScale != captureScale { return true }
+         if pair.bitrate != bitrate || new.prioritizeSpeed != config.prioritizeSpeed { return true }
+         if new.virtualDisplay != config.virtualDisplay, case .window = active { return true }
+@@ -5864,7 +5868,12 @@ package final class StreamCoordinator {
+
+     /// The Resolution knob of the pair that runs: Retina normally; points when the software encoder is
+     /// carrying the stream. A capture runs at it held to its display's own scale (CaptureScale).
+-    private var captureScale: CGFloat { useSoftwareEncoder ? min(scale, 1.0) : scale }
++    private var captureScale: CGFloat { captureScale(for: scale) }
++
++    // The restart check must resolve the prospective knob with the same policy as capture.
++    private func captureScale(for requested: CGFloat) -> CGFloat {
++        CaptureScale.knob(requested, software: useSoftwareEncoder, testRetina: testSoftwareRetina)
++    }
+
+     /// The pixels a point the running pipeline captures at: the knob held to its display's own scale.
+     private var streamPixelScale: CGFloat { CaptureScale.effective(knob: captureScale, displayScale: streamDisplayScale) }
+diff --git a/Tests/checks/capture-scale/main.swift b/Tests/checks/capture-scale/main.swift
+index c553b57c..75e5a567 100644
+--- a/Tests/checks/capture-scale/main.swift
++++ b/Tests/checks/capture-scale/main.swift
+@@ -22,6 +22,29 @@ func check(_ ok: Bool, _ what: @autoclosure () -> String) {
+ typealias C = CaptureScale
+ typealias L = InputLanding
+
++// The opt-in cannot change real screen capture, an ordinary fallback or a hardware stream.
++for loopback in [false, true] {
++    for screenless in [false, true] {
++        for forced in [false, true] {
++            for flag in [nil, "", "0", "true", "2", "1"] as [String?] {
++                let env = flag.map { ["SILL_TEST_SOFTWARE_RETINA": $0] } ?? [:]
++                let enabled = C.testSoftwareRetina(loopbackOnly: loopback, screenless: screenless,
++                                                   forcedSoftware: forced, environment: env)
++                check(enabled == (loopback && screenless && forced && flag == "1"),
++                      "software Retina requires a forced screenless loopback and explicit opt-in")
++            }
++        }
++    }
++}
++for testRetina in [false, true] {
++    for software in [false, true] {
++        let retina = C.knob(2, software: software, testRetina: testRetina)
++        check(retina == (software && !testRetina ? 1 : 2), "Retina follows the encoder policy")
++        check(C.knob(1, software: software, testRetina: testRetina) == 1, "Standard stays at 1x")
++        check(C.effective(knob: retina, displayScale: 1) == 1, "never upscale a 1x display")
++    }
++}
++
+ /// What `select` asks ScreenCaptureKit for a display, a staged window's crop of Sill's virtual display
+ /// or the test pattern: the content's points at the capture's pixel scale, down to even (`evenPixels`,
+ /// CaptureScale.swift's since the window rule; ScreenCaptureKit scales a display to fill any buffer).

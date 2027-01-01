@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the host streams. The client decides; the host only ever streams one source.
-public enum StreamSource: Codable, Hashable {
+public enum StreamSource: Codable, Hashable, Sendable {
     case none
     case window(UInt32)   // CGWindowID, stable for the life of the window
     case desktop          // one of the Mac's displays: the main one unless a device stepped to another (kind 47)
@@ -262,6 +262,21 @@ public struct WindowList: Codable {
     /// (`DesktopDisplays.byNameGeneration`), in every list, a locked Mac's too. Nil from every host before it, which would
     /// step to the next stop: a device sends it the empty kind 47 alone. Set after the initializer, as `keyRepeat`.
     public var desktopByName: Int?
+    /// Opt-in Mac host extensions. Absent from older hosts.
+    public var macWindowResize: Bool?
+    public var macStreamPriority: Bool?
+    public var macFeedback: Bool?
+    /// The host can receive aggregate renderer diagnostics without changing pacing.
+    public var macQoEObservation: Bool?
+    public var macSurfaces: Bool?
+    public var macSurfaceSlots: Int?
+    public var macFileDrag: Bool?
+    /// PointerAction for AppKit button numbers 2, 3 and 4.
+    public var macAuxiliaryMouse: Bool?
+    public var macProgress: Bool?
+    /// Supports a one-byte opt-in to a pending-byte and drain-time suffix.
+    public var macQueueStatus: Bool?
+    public var macVideoLab: Int?
     /// The Sill Folder (docs/files-sync-plan.md §5): 1, this host syncs it with a device that lists its own
     /// (SyncPolicy.generation: Sync the Sill Folder with Devices on); 0, the switch is off. Left out by every host
     /// before, by a host without an identity, and while the Mac is locked or another user is on its screen
@@ -475,10 +490,18 @@ public struct LaunchApp: Codable {
 
 /// Client → host: what the bar's long-press menu asks of a window, the three traffic lights.
 public struct WindowCommand: Codable {
-    public enum Action: String, Codable { case close, minimize, fullScreen }
+    public enum Action: String, Codable { case close, minimize, fullScreen, resize }
     public var id: UInt32
     public var action: Action
+    public var widthPt: Int?
+    public var heightPt: Int?
     public init(id: UInt32, action: Action) { self.id = id; self.action = action }
+
+    public var resizeTarget: CGSize? {
+        guard action == .resize, id != 0, let w = widthPt, let h = heightPt,
+              (120...8192).contains(w), (80...8192).contains(h), w * h <= 16_777_216 else { return nil }
+        return CGSize(width: w, height: h)
+    }
 }
 
 /// JSON payloads. Everything here is small and infrequent; frames never go through JSON.

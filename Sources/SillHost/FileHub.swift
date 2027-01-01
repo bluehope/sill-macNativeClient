@@ -160,6 +160,7 @@ final class FileHub: @unchecked Sendable {
     /// The Sill Folder's rounds (docs/files-sync-plan.md), on this queue.
     let folderSync: FolderSync
     /// A device's offer or pick: a person at it (DisplayWake). On `sill.files`.
+    var onDragFiles: ((ObjectIdentifier, UInt32, [URL]) -> Void)?
     var onOffer: ((ObjectIdentifier) -> Void)?
     /// A device's pick to answer (the Open panel), with its transfer. On `sill.files`.
     var onPick: ((ObjectIdentifier, UInt32) -> Void)?
@@ -517,6 +518,10 @@ final class FileHub: @unchecked Sendable {
                 if let s = i.staging { i.store.discard(s) }
                 i.staging = nil
             case .completed(let names):
+                if i.sync == nil, let onDragFiles {
+                    let urls = names.map { i.store.destination.appendingPathComponent($0) }
+                    onDragFiles(id, i.receiver.transfer, urls)
+                }
                 print(FilesCopy.savedLine(files: names.count, bytes: i.receiver.totalBytes, device: i.device,
                                           folder: logFolder(i.store), seconds: now - i.started))
                 publish(i, id: id, .done, names: names)

@@ -12,6 +12,14 @@ public struct Viewport: Codable, Hashable {
     public var width: Double
     public var height: Double
     public var scale: Double?
+    /// The physical desktop stays put. Only its HEVC video may change.
+    public var preferMotion: Bool?
+    public var congestionLevel: Int?
+    public var macHEVC: String?
+    public var macCache: Bool?
+    public var macText: Bool?
+    public var macFrameAck: Bool?
+    public var macRefreshCapture: Bool?
     /// The client draws its own pointer. Kept for compatibility; the host now always leaves the
     /// Mac cursor out of the video and streams its shape separately (`.cursorShape`).
     public var localCursor: Bool?

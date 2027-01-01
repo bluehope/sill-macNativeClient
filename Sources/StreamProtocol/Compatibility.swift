@@ -134,6 +134,8 @@ public struct Hello: Codable, Sendable, Equatable {
     /// host offers it the files its person sends and answers its pick. Nil from every device before: a host
     /// sends it neither kind.
     public var files: Int?
+    /// Can consume an unsolicited native file drag offer (209), independently of ordinary file copies.
+    public var macFileDrag: Bool?
     /// The name this device's person gave it in Sill (NameRules.own: "Kitchen iPad"), sent only on a session
     /// pinned to a saved Mac's key and left out otherwise (docs/names-plan.md, "The wire"). A host shows it
     /// only for a key on its trust list, cleaned; `device` stays the model description. Nil from every device

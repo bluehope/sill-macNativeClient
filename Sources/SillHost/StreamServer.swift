@@ -62,6 +62,10 @@ import StreamProtocol
 /// home rule of `broadcast` and the home eviction, as on the plain door.
 final class StreamServer {
     private final class Client {
+        let loginKeys = LoginKeyGate()
+        var videoGeneration: UInt64 = 1
+        var lastVideoBits: UInt64 = 0
+        var progressAt = -Double.infinity
         let connection: NWConnection
         var inflight = 0          // every message still unacknowledged (backpressure for delta drops)
         var inflightFrames = 0    // video frames only
@@ -110,7 +114,12 @@ final class StreamServer {
         var awaitingFirstKeyframe = true
         /// Remote clients: a frame was dropped for it and a keyframe should be asked for, when
         /// `remoteKeyframeDue` (at most every 2 s across all remote clients, later beside a home one).
-        var keyframeWanted = false
+        var keyframeWanted = false {
+            didSet { if !keyframeWanted { drainRecovery = nil } }
+        }
+        var transient = RemoteRecovery()
+        var drainRecovery: DrainRecovery?
+        var finalKeyRetry = FinalKeyRetry()
         /// It asks for fewer frames than the stream has (DevicePace); nil: every frame. And the frame left out for it last, with how many were by then:
         /// it goes out after all when nothing newer comes.
         var pace: DevicePace?
@@ -210,6 +219,7 @@ final class StreamServer {
         /// Its hello said it takes files from the Mac (`Hello.files`; docs/files-plan.md §5.1): FileHub may offer
         /// it files and answer its pick. Read by the coordinator through the hello itself.
         var takesFiles = false
+        var macReplies = MacReplies()
         /// Remote clients: the app icons and thumbnails that wait for its picture (CatalogHold, `lookAtCatalogs`);
         /// always empty at home, where they go at once. Begun anew as it is registered.
         var catalog = CatalogHold(now: 0)
@@ -282,6 +292,7 @@ final class StreamServer {
     var onClientRouteChanged: ((NWConnection, ClientLink.Route?) -> Void)?
     /// A message from a client (selectSource, launchApp), with the lock's reading as it arrived (the
     /// gate's, LockPolicy.restrictive). Called on the network queue.
+    var onLoginKey: (@MainActor (StreamMessage, NWConnection, LoginKeyGate) async -> Void)?
     var onMessage: ((StreamMessage, NWConnection, LockPolicy.Reading) -> Void)?
     /// Kinds 34 and 49 from a client (FileHub, docs/files-plan.md §7.2), with the lock's reading as they
     /// arrived, never through `onMessage`; the last argument is called once the message is dealt with (on
@@ -323,6 +334,14 @@ final class StreamServer {
     var onServiceRegistered: ((String?) -> Void)?
     /// Every ClientStats report, about once a second per device (the log prints every other one).
     /// Called on the network queue.
+    private var frameReceiver: (ObjectIdentifier, FramePacer)?
+    func routeReceipts(to gate: FramePacer?, from peer: NWConnection?) {
+        queue.async { [self] in
+            if let gate, let peer { frameReceiver = (ObjectIdentifier(peer), gate) }
+            else { frameReceiver = nil }
+        }
+    }
+
     var onClientStats: ((NWConnection, ClientStats) -> Void)?
     /// A device's hello (kind 23), the first of its connection, once it is registered. Called on the
     /// network queue.
@@ -1797,6 +1816,7 @@ final class StreamServer {
     /// `queue`.
     private func took(_ hello: Hello, from client: Client) {
         client.helloSeen = true
+        client.macReplies.register(hello)
         let c = client.connection
         let name = SafeText.label(hello.device ?? "")
         if client.device == nil, !name.isEmpty { client.device = name }
@@ -2017,7 +2037,12 @@ final class StreamServer {
             lastParameterSets = nil
             for client in clients.values {
                 client.needsKeyframe = true
+                client.videoGeneration &+= 1
+                client.lastVideoBits = 0
                 client.awaitingFirstKeyframe = true
+                client.transient = RemoteRecovery()
+                client.drainRecovery = nil
+                client.finalKeyRetry.end()
                 client.kept = nil
                 client.catalog.pictureDue(now: ProcessInfo.processInfo.systemUptime)
             }
@@ -2119,6 +2144,31 @@ final class StreamServer {
         return InterfaceSnapshot.readCable(wired.name).linkSpeed.map { $0 / 1_000_000 }
     }
 
+    final class SurfaceFlow {
+        fileprivate var continuity = SurfaceContinuity()
+    }
+
+    /// Side streams share the main queue budget. After a drop even a stationary
+    /// desktop needs a fresh key. Avoid a re-encode loop on a saturated link.
+    func sendSurface(_ message: StreamMessage, to connection: NWConnection, flow: SurfaceFlow,
+                     rejected: @escaping () -> Void) {
+        queue.async { [self, flow] in
+            guard let client = clients[ObjectIdentifier(connection)], !client.evicted,
+                  client.macReplies.allows(.macSurfaceFrame),
+                  !lockGate.withholds(.macSurfaceFrame) else { return }
+            switch flow.continuity.admit(key: message.isKeyframe, space: client.pendingBytes < 512 * 1024) {
+            case .send: send(message.serialized(), to: client)
+            case .skip: return
+            case .schedule:
+                queue.asyncAfter(deadline: .now() + .milliseconds(240)) { [weak flow, weak client, weak self] in
+                    guard let client, !client.evicted, self?.lockGate.withholds(.macSurfaceFrame) == false,
+                          flow?.continuity.retry() == true else { return }
+                    rejected()
+                }
+            }
+        }
+    }
+
     /// One message to one client (catalog on connect). Thread-safe.
     func send(_ message: StreamMessage, to connection: NWConnection) {
         let data = message.serialized()
@@ -2130,6 +2180,7 @@ final class StreamServer {
                 return
             }
             if lockGate.withholds(kind) { withheld(kind, for: ObjectIdentifier(connection)); return }   // a locked Mac (LockPolicy)
+            guard client.macReplies.allows(kind) else { return }
             if let item, holds(item, data, for: client) { return }      // away: the picture first (CatalogHold)
             if kind == .windowList { listed(message, to: [client]) }
             send(data, to: client)
@@ -2476,10 +2527,34 @@ final class StreamServer {
                     self.lastInputAt = Date().timeIntervalSince1970
                     if self.tickTimer == nil { self.updateTicking() }
                 }
+                if arrived == .unlocked, header.kind == .viewport || header.kind == .macSurfaces {
+                    client.macReplies.observe(header.kind, payload: payload)
+                }
                 if header.kind == .ping {
                     // Echo straight back from the network queue: the round trip should measure the
                     // network and nothing else.
                     self.send(StreamMessage(kind: .pong, timestamp: header.timestamp, isKeyframe: false, payload: payload).serialized(), to: client)
+                } else if header.kind == .macProgress {
+                    // Only an explicit opt-in request gets a reply. Do not expose
+                    // progress while locked or charge a frame that pacing dropped.
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if MacReplies.answerProgress(payload, unlocked: arrived == .unlocked, elapsed: now - client.progressAt) {
+                        client.progressAt = now
+                        var bytes = [client.videoGeneration.bigEndian, client.lastVideoBits.bigEndian]
+                            .withUnsafeBytes { Data($0) }
+                        if payload == MacQueueStatus.query {
+                            MacQueueStatus(bytes: client.pendingBytes,
+                                           sinceProgress: Date().timeIntervalSince1970 - client.lastProgressAt)
+                                .append(to: &bytes)
+                        }
+                        self.send(StreamMessage(kind: .macProgress, timestamp: header.timestamp,
+                                                isKeyframe: false, payload: bytes).serialized(), to: client)
+                    }
+                } else if header.kind == .macReceipt {
+                    if payload.count == 8, let (peer, receiver) = self.frameReceiver, ObjectIdentifier(c) == peer {
+                        let bits = payload.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self).bigEndian }
+                        receiver.receipt(Double(bitPattern: bits))
+                    }
                 } else if header.kind == .clientStats {
                     // What the device sees, printed here so the latency number is in the Mac's log.
                     // The client reports every second; every other report (~2 s) is enough. The gate
@@ -2581,6 +2656,20 @@ final class StreamServer {
                     // A device's microphone (MicrophoneReceiver): off this queue at once, in order; it drops packets
                     // rather than queue too much of them, so this loop never waits for it.
                     onMicrophone(StreamMessage(kind: header.kind, timestamp: header.timestamp, isKeyframe: header.isKeyframe, payload: payload), c, arrived)
+                } else if header.kind == .input, arrived == .screenLocked, client.route.isRemote,
+                          let deliverKey = self.onLoginKey, let input = Wire.decode(InputEvent.self, from: payload),
+                          case .key = input {
+                    let packet = StreamMessage(kind: .input, timestamp: header.timestamp,
+                                               isKeyframe: false, payload: payload)
+                    let gate = client.loginKeys
+                    Task { @MainActor [weak self, weak client] in
+                        await deliverKey(packet, c, gate)
+                        self?.queue.async { [weak self, weak client] in
+                            guard let self, let client, self.clients[ObjectIdentifier(c)] === client else { return }
+                            self.receiveLoop(client)
+                        }
+                    }
+                    return
                 } else {
                     self.onMessage?(StreamMessage(kind: header.kind, timestamp: header.timestamp, isKeyframe: header.isKeyframe, payload: payload), c, arrived)
                 }
@@ -2608,6 +2697,8 @@ final class StreamServer {
     /// starts with a keyframe asked for at once, as when a device joins (at most one a second for each).
     private func pictureTaken(by client: Client) {
         updatePictureRests()
+        client.transient = RemoteRecovery()
+        client.finalKeyRetry.end()
         client.keyframeWanted = false
         client.needsKeyframe = true
         client.awaitingFirstKeyframe = !client.takes.takesPicture
@@ -2831,7 +2922,7 @@ final class StreamServer {
                 // Too far behind, or no longer reading: dropped once, before this frame is queued for it.
                 if message.kind == .frame, evicts(client, now: now, uptime: uptime) { continue }
                 if message.kind == .frame, client.route.isRemote {
-                    if paceRemote(client, message: message, data: data) { wantKeyframe = true }
+                    if paceRemote(client, message: message, data: data, note: note) { wantKeyframe = true }
                     continue
                 }
                 if message.kind == .frame {
@@ -2873,8 +2964,9 @@ final class StreamServer {
                             send(ps, to: client, now: now)
                         }
                         Stats.shared.bump("net.sent")
+                        client.lastVideoBits = message.timestamp.bitPattern
                         client.sentThisSecond += 1
-                        send(data, to: client, isFrame: true, isKeyframe: message.isKeyframe, now: now)
+                        send(data, to: client, isFrame: true, isKeyframe: message.isKeyframe, frameNote: note, now: now)
                     }
                     continue
                 }
@@ -3098,12 +3190,13 @@ final class StreamServer {
     ///   has had none since it was admitted or the stream changed (the first keyframe).
     /// Returns whether to ask for one now. On `queue`. No new Stats key: skipped frames count as
     /// net.waitKey, dropped ones as net.dropped, sent ones as net.sent.
-    private func paceRemote(_ client: Client, message: StreamMessage, data: Data) -> Bool {
+    private func paceRemote(_ client: Client, message: StreamMessage, data: Data, note: HEVCEncoder.Note?) -> Bool {
         var ask = false
         client.backlogFloor = min(client.backlogFloor, client.pendingBytes)
         if client.needsKeyframe {
             guard message.isKeyframe else {
                 Stats.shared.bump("net.waitKey")
+                if let note, note.traceID != 0 { LabTrace.emit("waitKey", note.traceID, note.stamp, client.pendingBytes) }
                 if !client.awaitingFirstKeyframe { client.withheldThisSecond += 1 }
                 let now = Date().timeIntervalSince1970
                 if client.keyframeWanted, client.pendingBytes <= Self.remoteIdleBytes, remoteKeyframeDue(now) {
@@ -3113,35 +3206,78 @@ final class StreamServer {
                 }
                 return ask
             }
-            guard client.awaitingFirstKeyframe || client.pendingBytes <= Self.remoteBacklogBudget, let ps = lastParameterSets else {
+            var canSendKey = client.awaitingFirstKeyframe || client.pendingBytes <= Self.remoteBacklogBudget
+            #if SILL_FINAL_FIXTURE
+            if !client.awaitingFirstKeyframe && FinalFixture.take("loseKey") { canSendKey = false }
+            #endif
+            guard canSendKey, let ps = lastParameterSets else {
                 // Its queue is still full: this keyframe is lost to it too. Ask again once it has
                 // drained (within the spacing) rather than wait for the encoder's own periodic one.
                 Stats.shared.bump("net.waitKey")
+                if let note, note.traceID != 0 { LabTrace.emit("waitKey", note.traceID, note.stamp, client.pendingBytes) }
                 client.withheldThisSecond += 1
                 client.keyframeWanted = true
+                if client.finalKeyRetry.take(), clients.count == 1, lastParameterSets != nil {
+                    client.drainRecovery = DrainRecovery()
+                    checkDrain(client)
+                }
                 return false
             }
+            #if SILL_FINAL_FIXTURE
+            if !client.awaitingFirstKeyframe { print("FitLab key", ProcessInfo.processInfo.systemUptime) }
+            #endif
+            if transientRetry, clients.count == 1, !client.awaitingFirstKeyframe {
+                client.transient.recovered(at: Date().timeIntervalSince1970)
+            }
+            client.finalKeyRetry.end()
             send(ps, to: client)
+            client.drainRecovery = nil
             client.needsKeyframe = false
             client.awaitingFirstKeyframe = false
         } else {
-            let tooMuch: Bool
+            var tooMuch: Bool
             if !client.keyframesInFlight.isEmpty {
                 tooMuch = client.pendingBytes - client.keyframeBytesInFlight > Self.remoteHoldCap
             } else {
                 tooMuch = client.pendingBytes > max(Self.remoteBacklogBudget, client.backlogFloor + Self.remoteBacklogSlack)
             }
+            if transientGrace, clients.count == 1, !message.isKeyframe,
+               client.transient.allowBurst(overBudget: tooMuch, pending: client.pendingBytes,
+                   incoming: data.count, deltas: max(0, client.inflightFrames - client.keyframesInFlight.count),
+                   now: ProcessInfo.processInfo.systemUptime) {
+                tooMuch = false
+            }
+            #if SILL_FINAL_FIXTURE
+            if FinalFixture.take("loseLast") { tooMuch = true }
+            #endif
             if tooMuch {
+                if clients.count == 1 && (transientGrace || transientRetry) {
+                    client.transient.dropped(at: Date().timeIntervalSince1970)
+                }
                 Stats.shared.bump("net.dropped")
+                if let note, note.traceID != 0 { LabTrace.emit("drop", note.traceID, note.stamp, client.pendingBytes) }
                 client.withheldThisSecond += 1
                 client.needsKeyframe = true
                 client.keyframeWanted = true
+                if recoverAtDrain && clients.count == 1 {
+                    client.drainRecovery = DrainRecovery()
+                    if recoverFinalKey {
+                        client.finalKeyRetry.begin()
+                        // No further repaint or send completion is guaranteed.
+                        // The encoder can re-encode the retained final picture.
+                        checkDrain(client)
+                    }
+                }
                 return false
             }
         }
         Stats.shared.bump("net.sent")
+        client.lastVideoBits = message.timestamp.bitPattern
         client.sentThisSecond += 1
-        send(data, to: client, isFrame: true, isKeyframe: message.isKeyframe)
+        #if SILL_FINAL_FIXTURE
+        print("FitLab sent", ProcessInfo.processInfo.systemUptime, data.count, message.isKeyframe ? 1 : 0)
+        #endif
+        send(data, to: client, isFrame: true, isKeyframe: message.isKeyframe, frameNote: note)
         return false
     }
 
@@ -3163,6 +3299,41 @@ final class StreamServer {
     private var homeKeyframeRequests = HomePacing.Requests()
     /// When a keyframe was last asked for on behalf of a remote client.
     private var lastRemoteKeyframeRequest: TimeInterval = 0
+
+    private let transientGrace = ProcessInfo.processInfo.environment["SILL_BURST_GRACE"] == "1"
+    private let transientRetry = ProcessInfo.processInfo.environment["SILL_RETRY_BACKOFF"] == "1"
+    private let recoverFinalKey = ProcessInfo.processInfo.environment["SILL_FINAL_KEY"] == "1"
+    private let recoverAtDrain = ProcessInfo.processInfo.environment["SILL_FAST_DRAIN"] == "1"
+
+    /// Only a real loss on a solo remote stream may bypass the ordinary
+    /// spacing. Keep the existing sweep as fallback for quiet pictures.
+    private func checkDrain(_ client: Client) {
+        guard let ticket = client.drainRecovery, client.route.isRemote,
+              client.needsKeyframe, client.keyframeWanted, !client.awaitingFirstKeyframe,
+              !client.sendFailed, !client.evicted, client.takes.takesPicture,
+              !client.imageBusy, !client.testHolds, client.connection.state == .ready,
+              clients[ObjectIdentifier(client.connection)] === client else { return }
+        let now = Date().timeIntervalSince1970
+        let idle = client.pendingBytes <= Self.remoteIdleBytes && client.keyframesInFlight.isEmpty
+        let cooldown = transientRetry ? client.transient.spacing : 0.65
+        let previous = transientRetry ? max(lastKeyframeAt, lastRemoteKeyframeRequest) : lastRemoteKeyframeRequest
+        switch ticket.decide(idle: idle, alone: clients.count == 1, elapsed: now - previous, minimumSpacing: cooldown) {
+        case .waitForDrain: return
+        case .checkAfter(let delay):
+            queue.asyncAfter(deadline: .now() + delay) { [weak self, weak client, weak ticket] in
+                guard let client, let ticket, client.drainRecovery === ticket else { return }
+                ticket.wake()
+                self?.checkDrain(client)
+            }
+        case .request:
+            #if SILL_FINAL_FIXTURE
+            print("FitLab ask", ProcessInfo.processInfo.systemUptime, client.pendingBytes)
+            #endif
+            client.keyframeWanted = false
+            lastRemoteKeyframeRequest = now
+            onKeyframeNeeded?()
+        }
+    }
     /// When the last keyframe went out, of any kind (the encoder's own, or one asked for).
     private var lastKeyframeAt: TimeInterval = 0
     static let remoteKeyframeSpacing: TimeInterval = 2
@@ -3177,6 +3348,9 @@ final class StreamServer {
     /// hitch (the trackpad stutter's cause 2); it only brings one forward when frames come slower
     /// than the stream's rate. The remote device waits longer after a drop in exchange. On `queue`.
     private func remoteKeyframeDue(_ now: TimeInterval) -> Bool {
+        if transientRetry, clients.count == 1, let c = clients.values.first, c.route.isRemote {
+            return c.transient.due(now: now, lastRequest: lastRemoteKeyframeRequest, lastKey: lastKeyframeAt)
+        }
         guard clients.values.contains(where: { !$0.route.isRemote }) else {
             return now - lastRemoteKeyframeRequest >= Self.remoteKeyframeSpacing
         }
@@ -3394,6 +3568,7 @@ final class StreamServer {
     /// keyframes it is taking); nothing to one that was dropped (`evicts`). Who is dropped is decided
     /// before a frame is paced (`broadcast`) and at the sweep, never here.
     private func send(_ data: Data, to client: Client, isFrame: Bool = false, isKeyframe: Bool = false,
+                      frameNote: HEVCEncoder.Note? = nil,
                       now: TimeInterval = Date().timeIntervalSince1970) {
         guard !client.evicted else { return }
         let remote = client.route.isRemote
@@ -3419,7 +3594,16 @@ final class StreamServer {
             lastFrameAt = ProcessInfo.processInfo.systemUptime
             client.frameTimes.handed(at: ProcessInfo.processInfo.systemUptime, keyframe: isKeyframe)
         }
+        // The paired lab may charge the ACK window here, after pacing and all drops.
+        if let note = frameNote, let (peer, gate) = frameReceiver,
+           peer == ObjectIdentifier(client.connection), gate.generation == note.generation {
+            if gate.countAtSend { gate.sent(note.stamp, bytes: data.count) }
+            if note.traceID != 0 { LabTrace.emit("send", note.traceID, note.stamp, client.pendingBytes) }
+        }
         client.send(content: data, completion: .contentProcessed { [weak self, weak client] error in
+            if let note = frameNote, note.traceID != 0 {
+                LabTrace.emit(error == nil ? "processed" : "sendError", note.traceID, note.stamp, data.count)
+            }
             guard let client else { return }
             client.inflight -= 1
             if error == nil { client.lastProgressAt = Date().timeIntervalSince1970 } else { client.sendFailed = true }
@@ -3431,6 +3615,9 @@ final class StreamServer {
                     client.keyframeBytesInFlight -= client.keyframesInFlight.remove(at: i).bytes
                     // The last of them taken: what they left behind them.
                     if client.keyframesInFlight.isEmpty { client.backlogFloor = client.pendingBytes }
+                }
+                if client.drainRecovery != nil && client.pendingBytes <= Self.remoteIdleBytes {
+                    self?.checkDrain(client)
                 }
             } else {
                 client.homePacing.bytesTaken(pendingBytes: client.pendingBytes)

@@ -1,0 +1,12 @@
+# Paired Mac resize and last-picture probe
+
+Private lab only. This folder and the SILL_FINAL_FIXTURE hooks are outside both review diffs. Build a release SillHost with -Xswiftc -DSILL_FINAL_FIXTURE and use build.sh from the root with a prebuilt 7473 checkout and a separate results directory. Keep the resulting binaries away from installed apps. For one series use the same host executable for all arms.
+
+Use a dedicated, unlocked Studio session with no other viewer attached. Stage.app creates a temporary 2× display. In Library/Caches/SillFit7478 on the lab host, put Stage.app, Size.app, pattern.mov, host.sh, Trial.command and the host named ProbeHost. The Stage process reads signal from this directory. Start with idle and redirect stdout to stage.log. Verify the name and actual 5120×2880 mode before testing. Quit by writing stop to signal. Never run alongside a user's active remote session.
+
+Run live.py from the results directory with an SSH alias, network address and fresh tags. The local Viewer uses a memory-only store. The one-time pairing code is read through SSH and passed on stdin. Do not collect the pairing file. Stage exits on lock. Each resize case goes from desktop to a single resizable AppKit window, submits changes first locally then through ViewerSession, and waits after each direction. This is a controller-level stress test, bypassing live-resize debounce in the UI. It does not simulate a person dragging a title bar.
+
+* base = all trial features disabled. early = W1.2 and early drain. tuned = both plus coalescing and final retry. fit and tail label historical prototypes and require their corresponding binaries.
+* drag, step and grid measure 40 rapid changes, 10 separated changes and 10 constrained changes per direction. loss applies nine isolated inputs cycling through normal, final discard, and final discard plus a withheld recovery key. It checks a black/white marker on the displayed video surface.
+* Copy stage.log and size.log to logs after the run. Run analyze.py from the results directory. summary.py selects the clean series by suffix (base 2+, early 3+, tuned 1+, tail 3+ for the separate short-cap follow-up). Record the ordered tags in evidence/order.txt and run audit.py after the last session. Do not reuse the suffixes for other campaigns without updating the analysis.
+* Keep raw logs and performance results private. Analyze only with the ordinary production flags off or with a documented flag matrix. No network fault is induced outside the sender's isolated decision path.

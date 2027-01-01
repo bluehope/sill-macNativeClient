@@ -1420,3 +1420,16 @@ account and no money. The file is in no target and never in the app. By hand, in
 Edit Scheme… › Run › Options › StoreKit Configuration › TipJar.storekit, and under Arguments `-SillTipsStore 1` (a Debug build asks
 no App Store without it), then run on a simulator.
 Debug › StoreKit › Manage Transactions refunds, approves an Ask to Buy or ends a monthly tip. Photos need none of it: `-SillTips`.
+
+### Optional Mac login timing fixture
+
+Build the debug SillHost and run the fixture on the Mac.
+
+```sh
+swift build --product SillHost
+SILL_VIEWER_TEST_HOST="$PWD/.build/debug/SillHost" swift test --filter 'LoginTimingTests|LockedSessionTests.testLoginTiming'
+```
+
+For an offscreen rendering of the synthetic panel only, set `SILL_TEST_LOGIN_PANEL`
+to a new PNG path in the test environment. It uses the test view's own drawing buffer.
+The loopback Host uses a temporary lock-state file. The fixture never locks the Mac.

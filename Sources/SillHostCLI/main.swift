@@ -200,7 +200,14 @@ if virtualDesktopFlag {
     }
 }
 // The AppKit loop: the virtual display's, and the Virtual Desktop's.
-let appKitLoop = virtualDisplay || virtualDesktopFlag
+#if DEBUG
+let fieldTest = synthetic && ProcessInfo.processInfo.environment["SILL_TEST_FIELD"] != nil
+#else
+let fieldTest = false
+#endif
+let appKitLoop = virtualDisplay || virtualDesktopFlag || fieldTest
+let pickPanelEnabled = appKitLoop && config.shareFiles && !synthetic
+    && ProcessInfo.processInfo.environment["SILL_ENABLE_FILES"] == "1"
 
 // `SillHost --no-virtual-desktop-apps`: an app picked from a device's Apps list while it shows the Virtual Desktop is picked
 // as before (its window streams alone) for this run (HostConfig.virtualDesktopApps, VirtualDesktopApps). On by default, as
@@ -338,6 +345,15 @@ func startHost() {
             let remote = config.remoteAccess || pairingFlag ? makeRemoteAccess() : nil
             let c = try StreamCoordinator(config: config, synthetic: synthetic, appKitLoop: appKitLoop, remote: remote,
                                           homePairing: pairingFlag, testHooks: true)
+            if pickPanelEnabled {
+                let panels = FilePanels()
+                DeviceKeyGuard.start()
+                c.onFilesPick = { [panels, weak c] id, _, transfer, view in
+                    panels.pick(device: id, name: "Sill Viewer", transfer: transfer, view: view, coordinator: c)
+                }
+                c.onFilesPickClosed = { [panels] id, transfer in panels.close(device: id, transfer: transfer) }
+                c.onFilesPickMoved = { [panels] id, transfer, display in panels.follow(device: id, transfer: transfer, display: display) }
+            }
             coordinator = c
             if let nameFlag { c.setMacName(nameFlag) }
             await c.start(preselect: preselect)
@@ -426,7 +442,7 @@ if appKitLoop {
     // virtual display's modes. The main dispatch queue (Task { @MainActor }, Stats' timer, the
     // signal sources) is serviced by the app's run loop, so nothing else changes.
     let app = NSApplication.shared
-    app.setActivationPolicy(.prohibited)   // no Dock icon, no app switcher, can never be activated
+    app.setActivationPolicy(pickPanelEnabled ? .accessory : .prohibited)
     HostShutdown.install { coordinator }    // Ctrl-C / kill: put the window back before exiting
     startHost()
     app.run()

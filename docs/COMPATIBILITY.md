@@ -536,3 +536,15 @@ Folder, the camera, the microphone and the unlock come with 0.7.1, never without
 **The camera and the microphone are on for one Mac**: the one that Share Camera or Share Microphone was turned on with, by its key
 (`SharedWith`). They go off when a session starts with another Mac; the same Mac again, by a reconnect or a move, keeps them; and
 with two of Sill's windows on two Macs each is on in the window whose Mac it was turned on for.
+
+## Native Mac experiments
+
+Kinds 200–209 belong to the local native Mac branches. The new field
+`Hello.macFileDrag` is optional. A host can send an unsolicited drag offer (209)
+only when the first hello includes both that field set to true and support
+for receiving files. Ordinary file transfers use their existing negotiation.
+The host answers progress (202) only on an empty query. The current viewport
+opts into text patches (200) and references (207). A nonempty valid surface
+list opts into surface replies (203, 204). The viewer gates feedback (206, 208)
+on the negotiated video version and the feedback flag. Surface input (205),
+receipts (201) and drag requests (209) each require their own catalog support.

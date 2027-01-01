@@ -1,0 +1,7 @@
+# Distinguish a still synthetic desktop from filtered video on a live control stream
+
+R1.1 baseline on 8c1df60d. Run MacViewerTests.StreamTests with SILL_VIEWER_TEST_HOST pointing to the built lab host. The test uses a fresh synthetic software encoder on 127.0.0.1, fake input, and an in-memory viewer identity. The DEBUG-only fault hook runs after parsing and before frame admission. It never intercepts a production connection.
+
+Stop producing frames on a still fixture. In another session hold each frame 35 ms, then filter frames for 3.25 s while processing control messages. Count pongs, accepted frames, filtered frames, key requests and reconnects. Resume by explicitly requesting a fresh key and requiring it to decode. The existing socket-loss case separately checks a retry, a restored picture and the pinned host.
+
+In the first run both quiet intervals had three pongs, no frames admitted and no automatic key request or reconnect. The filter dropped 98 video packets. An explicit request produced a decodable key in 51 ms. The receiver cannot reliably infer a video fault from age and pongs alone. Only the test injector knows the hidden count. This is a reproduction, not an automatic recovery feature. For R1.2 compare a sender progress signal scoped to a stream generation with receiver progress before initiating bounded recovery. Do not send additional traffic to old peers without negotiating support.

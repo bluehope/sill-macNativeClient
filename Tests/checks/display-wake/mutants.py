@@ -107,7 +107,7 @@ MUTANTS = {
     "M63 a held-back press not waking": ("return Passed(event: .pointer(.move, x: x, y: y), waking: true)", "return Passed(event: .pointer(.move, x: x, y: y), waking: false)"),
     "M64 a held-back press dropped, no move to its spot": ("return Passed(event: .pointer(.move, x: x, y: y), waking: true)", "return Passed(event: nil, waking: true)"),
     "M65 one device's held press takes another's release": ("guard heldBack[device]?.contains(button) == true else {", "guard heldBack.values.contains(where: { $0.contains(button) }) else {"),
-    "M66 the button ignored": ("let button: Button = action == .leftDown || action == .leftUp ? .left : .right", "let button: Button = .left"),
+    "M66 the button ignored": ("button = action == .leftDown || action == .leftUp ? .left : .right", "button = .left"),
     "M67 the grace never ends": ("            if now - run.first < Self.wakeGrace {\n", "            if true {\n"),
     "M68 the grace 10 s": ("static let wakeGrace: TimeInterval = 5", "static let wakeGrace: TimeInterval = 10"),
     "M69 no fresh start after a gap": ("if now < run.last || now - run.last >= Self.wakeGrace { run = (now, now) }", "if now < run.last { run = (now, now) }"),

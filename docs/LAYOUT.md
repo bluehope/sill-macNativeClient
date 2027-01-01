@@ -26,6 +26,7 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   no picture's guard, a 110 ms first cover, a message's ten packets counted whole; pure,
   `Tests/checks/audio-playout`); SillHostCore depends on it and the iOS project links its product (pbxproj
   AA05, DA01).
+- `Sources/StreamProtocol/MacNegotiation.swift` — per-connection reply policy and native Viewer request checks for the local Mac extensions.
 - `Sources/StreamProtocol/StreamMessage.swift` — 14-byte header + payload framing,
   message kinds in both directions, HEVC parameter set encoding. Shared by both
   sides. Change it in one place. `Switcher.swift` — the catalog types
@@ -294,6 +295,14 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   (`UnlockPasswordStore`: `.biometryCurrentSet`, `WhenPasscodeSetThisDeviceOnly`, not synchronizable, the biometry's
   state beside it; whether Face ID is there asked of the system once and kept, `UnlockPolicy.Kept`), `UnlockModel`, the Unlock button over the stream, the one-time dialog and the switch in
   Settings › This iPhone.
+- `Sources/StreamProtocol/MacFeedback.swift` defines aggregate renderer deltas.
+  The viewer checks `macQoEObservation` and exposes only counts and aggregate
+  delay in `StreamDiagnostics.swift`. They have no path to the sender budget.
+- `Sources/MacViewerKit/LoginTiming.swift` observes desktop lock notices and accepted
+  keyframes. `Sources/SillViewer/LoginTimingPanel.swift` adds optional local observations
+  and a user-initiated numeric JSON export. It has no keyboard or image input.
+- `Sources/SillHost/DesktopStreamPlan.swift` combines the Mac desktop viewport and optional
+  frame receipt tier into one encoder choice. Checked in `Tests/checks/desktop-stream-plan`.
 - `Sources/SillHost/` — the `SillHostCore` library. `StreamCoordinator` (main
   actor; owns the pipeline, switches sources on client request, raises the
   picked window in regular mode (never on the virtual display), applies
@@ -730,9 +739,9 @@ Below, "this file" means CLAUDE.md, and "Build and run below" means docs/BUILD-A
   ScreenCaptureKit, its lost callback, removed, the stage's IDs given to the catalog, macOS's one
   reconfiguration callback, the teardown at Quit, a test host's display only said to be made; what each change did
   to the Mac's own screens, for the log; the
-  stage's display and the Desktop's, one display in two roles: a Mac with no screen's and the Virtual
+  stage display, separate Mac auxiliary slots and the shared headless and Virtual
   Desktop; main actor) and
-  `SillDisplayRole` (the stage's and the Desktop's identities; pure, `Tests/checks/sill-displays`, which
+  `SillDisplayRole` (the stage, Desktop and per-slot identities; pure, `Tests/checks/sill-displays`, which
   also reads the wiring as text), `DisplayNumbers` (#357, 2026-12-21: the number macOS gives each display, how it gives
   them out, and what Sill does when a display of its own has another one's: one more beside it, three at most, made again
   when a monitor comes with it later, `SillDisplays.waitUntilUp`; the lines; pure, `Tests/checks/display-numbers`, over a

@@ -5,3 +5,9 @@
 **A Mac with no screen** (2026-12-25): its display an HDR one by the Virtual Desktop's rule, decided once the displays settled, and an ordinary one where that can't be made.
 
 **Compiles:** `Sources/SillHost/SillDisplayRole.swift` (`import StreamProtocol` stripped) with `Sources/StreamProtocol/DesktopDisplays.swift` and `Sources/SillHost/DisplayMakeGuard.swift` (`build.sh`); it reads `Sources/SillHost/*.swift` as text (`SillDisplays.swift`, `VirtualStage.swift`, `StreamCoordinator.swift`, `PrivacyScreen.swift`). Nothing here makes a display or looks up a private class
+
+Each negotiated auxiliary slot uses the same manager, with its existing vendor, product and serial.
+The check compiles the MacSurface declaration for its slot limit. It verifies the extra slots are
+distinct, the manager checks the make guard, waits for an unshared online display and a current
+listing, and releases only the owner's displays. A single in-place resize path retains the
+existing display if the mode change is refused. The Mac backing override is checked separately.

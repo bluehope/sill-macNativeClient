@@ -241,6 +241,7 @@ final class WindowSizer {
             switch (self, action) {
             case (.done, _): return "done"
             case (.refused, _): return "refused"
+            case (.noAnswer, .resize): return "the app has not confirmed its size"
             case (.noAnswer, .close): return "no answer in time (the app is busy, or asking about unsaved changes); it may still act"
             case (.noAnswer, .minimize): return "no answer in time (the app is busy); it may still minimize the window"
             case (.noAnswer, .fullScreen): return "no answer in time (the app is busy); it may still take the window in or out of full screen"
@@ -252,6 +253,7 @@ final class WindowSizer {
     /// main actor, so every element here has a timeout.
     static func perform(_ action: WindowCommand.Action, element: AXUIElement) -> CommandOutcome {
         switch action {
+        case .resize: return .refused  // handled with dimensions by StreamCoordinator
         case .close:
             var button: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &button) == .success,

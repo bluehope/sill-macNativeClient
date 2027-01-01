@@ -94,6 +94,9 @@ public enum DesktopDisplays {
     /// serial): the stage's (VirtualStage: vendor 0x5111, product 0x0001) and the Desktop's (product 0x0002).
     public static let sillVendor: UInt32 = 0x5111
     public static let stageProduct: UInt32 = 0x0001
+    // Secondary Mac surfaces have their own identity, but just like a stage
+    // they cannot replace the primary desktop or count as a physical screen.
+    public static let auxiliaryProduct: UInt32 = 0x7479
     public static let desktopProduct: UInt32 = 0x0002
     /// What CoreGraphics reads of a display ID with no monitor behind it (a display that has gone): vendor and model.
     public static let noMonitor: UInt32 = 0xFFFF_FFFF
@@ -105,7 +108,7 @@ public enum DesktopDisplays {
     /// identity (display IDs change across a sleep) is that display. Never "any display with Sill's vendor number": the
     /// Virtual Desktop will be one, and a stop.
     public static func role(vendor: UInt32, product: UInt32, madeByStage: Bool) -> Role {
-        if vendor == sillVendor && product == stageProduct { return .stage }
+        if vendor == sillVendor && (product == stageProduct || product == auxiliaryProduct) { return .stage }
         if madeByStage && (vendor == noMonitor || vendor == 0) { return .stage }
         if vendor == sillVendor && product == desktopProduct { return .sillDesktop }
         if vendor == 0x756e6b6e && product == 0x76697274 { return .standIn }   // 'unkn', 'virt'

@@ -418,6 +418,11 @@ enum LockPolicy {
     /// lock, docs/camera-plan.md §6.3). The window list, settings, the Mac's identity, the menus' answers
     /// (none has items while locked), pongs and ticks go as ever.
     static func withheld(_ kind: StreamMessageKind, picture: Picture?, reading r: Reading, offConsoleView view: Bool = false) -> Bool {
+        // A drag offer contains a file name. Withhold it and auxiliary replies even if queued before a lock.
+        switch kind {
+        case .macText, .macTextRef, .macSurfaces, .macSurfaceFrame, .macFileDrag: return r.locked || view
+        default: break
+        }
         // The off-console view: its pictures, thumbnails, icons and apps go; nothing of the console's.
         if view, r == .offConsole { return viewWithholds(kind) }
         guard r.locked else { return false }
@@ -608,6 +613,13 @@ enum LockPolicy {
         l.desktopVirtual = nil
         l.desktopReturns = nil
         l.files = nil
+        l.macFileDrag = nil
+        l.macSurfaces = nil
+        l.macSurfaceSlots = nil
+        l.macFeedback = nil
+        l.macQoEObservation = nil
+        l.macProgress = nil
+        l.macQueueStatus = nil
         l.sync = nil
         l.gamepads = nil
         if r == .offConsole { l.nativeTouch = nil }

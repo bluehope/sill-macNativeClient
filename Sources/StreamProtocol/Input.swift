@@ -9,6 +9,53 @@ public enum PointerAction: String, Codable {
     case leftUp
     case rightDown
     case rightUp
+    // Only sent to peers advertising WindowList.macAuxiliaryMouse.
+    case middleDown
+    case middleUp
+    case button3Down
+    case button3Up
+    case button4Down
+    case button4Up
+}
+
+/// AppKit and Quartz use the same zero-based button numbers. Never translate
+/// a side button to a keyboard shortcut: the destination app decides its use.
+public enum AuxiliaryMouseButton: Int, CaseIterable, Sendable {
+    case middle = 2, button3 = 3, button4 = 4
+
+    public var down: PointerAction {
+        switch self {
+        case .middle: return .middleDown
+        case .button3: return .button3Down
+        case .button4: return .button4Down
+        }
+    }
+
+    public var up: PointerAction {
+        switch self {
+        case .middle: return .middleUp
+        case .button3: return .button3Up
+        case .button4: return .button4Up
+        }
+    }
+}
+
+extension PointerAction {
+    public var auxiliary: AuxiliaryMouseButton? {
+        switch self {
+        case .middleDown, .middleUp: return .middle
+        case .button3Down, .button3Up: return .button3
+        case .button4Down, .button4Up: return .button4
+        default: return nil
+        }
+    }
+
+    public var isPress: Bool {
+        switch self {
+        case .leftDown, .rightDown, .middleDown, .button3Down, .button4Down: return true
+        default: return false
+        }
+    }
 }
 
 public enum InputEvent: Codable, Hashable {

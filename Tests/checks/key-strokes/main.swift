@@ -796,6 +796,7 @@ struct Glue {
         case .pointer(.leftUp, _, _): left = false; log.append("left up" + at)
         case .pointer(.rightDown, _, _): right = true; log.append("right down")
         case .pointer(.rightUp, _, _): right = false; log.append("right up" + at)
+        case .pointer: preconditionFailure("Unexpected auxiliary input in primary button fixture")
         case .key(let u, let d, let m):
             for s in keys.key(usage: u, down: d, modifiers: m, from: ObjectIdentifier(c)) ?? [] {
                 log.append("key \(s.virtualKey) \(s.down ? "down" : "up") (\(names(s.flags)))")
@@ -941,6 +942,7 @@ struct Board {
         case .pointer(.leftUp, _, _): leftOwner = nil; posted.append(Posted(what: "left up" + at, device: d, up: true, thing: "left"))
         case .pointer(.rightDown, _, _): rightOwner = d; posted.append(Posted(what: "right down", device: d, up: false, thing: "right"))
         case .pointer(.rightUp, _, _): rightOwner = nil; posted.append(Posted(what: "right up" + at, device: d, up: true, thing: "right"))
+        case .pointer: preconditionFailure("Unexpected auxiliary input in ownership fixture")
         case .key(let u, let down, let m):
             for s in keys.key(usage: u, down: down, modifiers: m, from: d) ?? [] { post(s, for: d) }
         case .text:
@@ -1146,6 +1148,10 @@ func whats(_ posted: [Posted], from: Int, of d: ObjectIdentifier? = nil) -> [Str
 }
 
 // What the receive loop hands on: a key's or a button's up, nothing else.
+for button in AuxiliaryMouseButton.allCases {
+    check(!RevokedInput.mayLetGo(.pointer(button.down, x: 0.5, y: 0.5)), "reject revoked auxiliary press")
+    check(RevokedInput.mayLetGo(.pointer(button.up, x: 0.5, y: 0.5)), "allow auxiliary release for ownership check")
+}
 check(RevokedInput.mayLetGo(key(uC, false, 0)) && RevokedInput.mayLetGo(key(uLCmd, false, command))
       && RevokedInput.mayLetGo(.pointer(.leftUp, x: 0.5, y: 0.5)) && RevokedInput.mayLetGo(.pointer(.rightUp, x: 0.5, y: 0.5)),
       "a key's up and a button's up go on to the coordinator")

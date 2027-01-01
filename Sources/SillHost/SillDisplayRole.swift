@@ -6,21 +6,36 @@ import StreamProtocol
 ///   of the Desktop's stops.
 /// - `desktop`: the Desktop's own display. Today a Mac with no working screen's (PR #200, the "Headless display" lines);
 ///   phase 2b's Virtual Desktop is the same display, so there are never two.
+/// - Each auxiliary slot is a separate Mac surface. Keep its original 7479 identity across resize and reconnect.
 ///
 /// macOS remembers a display's arrangement and mode by its vendor, product and serial, and DesktopDisplays.role tells
 /// Sill's two displays apart by them, so a role's identity never changes: the stage's since milestone 3 ("Sill", vendor
 /// 0x5111, product 0x0001, serial 1), the Desktop's since #200 ("Sill Desktop", product 0x0002, serial 2); only one made
 /// beside another of its role, and an HDR one, has another serial (`serial(beside:hdr:)`). The raw value
 /// is the word DisplayMakeGuard's marker gives the role. Pure; checked by Tests/checks/sill-displays.
-enum SillDisplayRole: String, CaseIterable {
+enum SillDisplayRole: Hashable, CaseIterable {
     case stage
     case desktop
+    case auxiliary(UInt32)
+
+    static let slots = 1...UInt32(MacSurface.sideLimit)
+    static let allCases: [Self] = [.stage, .desktop] + slots.map { .auxiliary($0) }
+
+    // A crash marker describes the type of operation, not a particular peer.
+    var rawValue: String {
+        switch self {
+        case .stage: return "stage"
+        case .desktop: return "desktop"
+        case .auxiliary: return "auxiliary"
+        }
+    }
 
     /// The name System Settings › Displays shows for it.
     var name: String {
         switch self {
         case .stage: return "Sill"
         case .desktop: return "Sill Desktop"
+        case .auxiliary(let slot): return "Sill 7479 · \(slot)"
         }
     }
 
@@ -30,6 +45,7 @@ enum SillDisplayRole: String, CaseIterable {
         switch self {
         case .stage: return DesktopDisplays.stageProduct
         case .desktop: return DesktopDisplays.desktopProduct
+        case .auxiliary: return DesktopDisplays.auxiliaryProduct
         }
     }
 
@@ -37,6 +53,7 @@ enum SillDisplayRole: String, CaseIterable {
         switch self {
         case .stage: return 1
         case .desktop: return 2
+        case .auxiliary(let slot): return 747900 + slot
         }
     }
 
@@ -49,5 +66,5 @@ enum SillDisplayRole: String, CaseIterable {
 
     /// Whether `serial` is one of the HDR kind. A display that changed Color in place (VirtualDesktopColor) keeps the serial it was made with, so it
     /// is this, never what it shows, that says which kind another beside it must have.
-    static func hdrKind(_ serial: UInt32) -> Bool { serial >= 10_000 }
+    static func hdrKind(_ serial: UInt32) -> Bool { serial >= (serial >= 747900 ? 757900 : 10_000) }
 }

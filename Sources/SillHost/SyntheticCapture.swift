@@ -58,6 +58,7 @@ final class SyntheticCapture: @unchecked Sendable {   // state is confined to `q
     private let queue = DispatchQueue(label: "sill.synthetic", qos: .userInteractive)
     private var timer: DispatchSourceTimer?
     private var pool: CVPixelBufferPool?
+    private var labRows: LabRows?
     private var frameIndex = 0
     private var fps = 60
     private var startedAt: TimeInterval = 0
@@ -88,7 +89,7 @@ final class SyntheticCapture: @unchecked Sendable {   // state is confined to `q
             return
         }
         timer?.cancel()
-        let attrs: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        let attrs: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: LabRows.enabled ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
                                       kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
                                       kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary]
         var pool: CVPixelBufferPool?
@@ -103,6 +104,7 @@ final class SyntheticCapture: @unchecked Sendable {   // state is confined to `q
         let given = hz.flatMap { StreamRate.every(rate: fps, displayHz: $0, sills: sills) == nil ? nil : $0 } ?? Double(fps)
         queue.async { [weak self] in
             self?.capped = capped; self?.refreshHz = hz; self?.firstTick = nil; self?.tenBit = tenBit
+            self?.labRows = LabRows.enabled ? LabRows(width:width,height:height) : nil
             self?.pool = pool; self?.frameIndex = 0; self?.fps = fps; self?.picture = picture; self?.drawnLabel = drawn
             self?.startedAt = ProcessInfo.processInfo.systemUptime
         }   // ordered before the timer's first tick
@@ -148,6 +150,10 @@ final class SyntheticCapture: @unchecked Sendable {   // state is confined to `q
         var pb: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
         guard let pb else { Stats.shared.bump("syn.noBuffer"); return }
+        if LabRows.enabled {
+            if labRows?.fill(pb) == true { deliver(pb) }
+            return
+        }
         frameIndex += 1
         CVPixelBufferLockBaseAddress(pb, [])
         let w = CVPixelBufferGetWidthOfPlane(pb, 0), h = CVPixelBufferGetHeightOfPlane(pb, 0)
@@ -179,6 +185,9 @@ final class SyntheticCapture: @unchecked Sendable {   // state is confined to `q
             memset(uv, 128, CVPixelBufferGetBytesPerRowOfPlane(pb, 1) * CVPixelBufferGetHeightOfPlane(pb, 1))
         }
         drawnLabel?.draw(into: pb)
+        #if DEBUG
+        SyntheticField.shared?.draw(pb)
+        #endif
         CVPixelBufferUnlockBaseAddress(pb, [])
         deliver(pb)
     }

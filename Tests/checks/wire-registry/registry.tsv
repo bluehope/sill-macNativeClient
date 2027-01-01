@@ -578,6 +578,8 @@ field	Viewport.height	Double	0.3.0	main	floor
 field	Viewport.localCursor	Bool?	0.3.0	main	floor
 field	Viewport.room	ViewportRoom?	0.7.0	main	skipped
 field	Viewport.scale	Double?	0.3.0	main	floor
+field	Viewport.preferMotion	Bool?	claimed	mac-fit-windows	skipped
+field	Viewport.congestionLevel	Int?	claimed	mac-fit-windows	skipped
 field	Viewport.screen	ViewportScreen?	0.7.0	main	skipped
 field	Viewport.width	Double	0.3.0	main	floor
 field	ViewportRoom.height	Double	0.7.0	main	skipped
@@ -595,6 +597,8 @@ field	VirtualDesktopState.shown	Bool	0.7.0	main	skipped
 field	VirtualDesktopState.size	String?	0.7.0	main	skipped
 field	WindowCommand.action	Action	0.3.0	main	floor
 field	WindowCommand.id	UInt32	0.3.0	main	floor
+field	WindowCommand.widthPt	Int?	claimed	mac-fit-windows	skipped
+field	WindowCommand.heightPt	Int?	claimed	mac-fit-windows	skipped
 field	WindowInfo.appName	String	0.3.0	main	floor
 field	WindowInfo.bundleID	String	0.3.0	main	floor
 field	WindowInfo.fullScreen	Bool?	main	main	skipped
@@ -611,6 +615,8 @@ field	WindowList.clipboard	Int?	0.6.0	main	skipped
 field	WindowList.combinations	Int?	claimed	key-row-join	skipped
 field	WindowList.connectionTest	Int?	main	main	skipped
 field	WindowList.desktopByName	Int?	claimed	#765 virtual-by-name	skipped
+field	WindowList.macWindowResize	Bool?	claimed	mac-fit-windows	skipped
+field	WindowList.macStreamPriority	Bool?	claimed	mac-fit-windows	skipped
 field	WindowList.desktopDisplay	Int?	0.6.2	main	skipped
 field	WindowList.desktopDisplayNames	[String]?	0.6.2	main	skipped
 field	WindowList.desktopDisplays	Int?	0.6.2	main	skipped
@@ -694,6 +700,7 @@ case	UnlockTyping.Result.untypable		main	main	born with its enum
 case	WindowCommand.Action.close		0.3.0	main	floor
 case	WindowCommand.Action.fullScreen		0.3.0	main	floor
 case	WindowCommand.Action.minimize		0.3.0	main	floor
+case	WindowCommand.Action.resize		claimed	mac-fit-windows	gated: WindowList.macWindowResize
 key	Sill.appsKeyboard	HardwareKeyboardPolicy.swift, HostSettingsPanel.swift	main	main	
 key	Sill.appsSort	AppsList.swift, StreamScreen.swift	main	main	
 key	Sill.arrowKeys	HostSettingsPanel.swift, PhoneKeyRow.swift, PortraitStreamScreen.swift	0.7.0	main	
@@ -807,6 +814,8 @@ key	debugMode	HostSettingsPanel.swift, MoveCount.swift	claimed	#678 debug-mode
 key	startOnVirtualDesktop	HostSettingsPanel.swift, StreamClient.swift	main	main	
 key	statsForNerds	HostSettingsPanel.swift, MoveCount.swift, StreamScreen.swift	main	main	
 key	statsForNerdsSize	StatsOverlay.swift	main	main	
+mackey	PreferMotion	RemoteWindows.swift	claimed	mac-fit-windows	ignored
+mackey	StudioInputShortcut	RemoteWindows.swift	claimed	mac-fit-windows	ignored
 mackey	Sill.NoAnswer	AnswerWithin.swift	0.7.0	main	
 mackey	Sill.app	UpdateInstallPolicy.swift	0.6.2	main	
 mackey	Sill.connectionTest	HostStatus.swift, StreamCoordinator.swift	main	main	
@@ -890,3 +899,62 @@ mackey	virtualDesktopOnlyWhileShown	HostSettings.swift	claimed	#638 vd-stays
 mackey	virtualDesktopSize	HostSettings.swift	0.7.0	main	
 mackey	virtualDesktopWait	HostSettings.swift	0.7.0	main	
 mackey	virtualDisplay	HostSettings.swift	0.3.0	main	
+field	Viewport.macHEVC	String?	claimed	mac-video-lab	skipped
+field	WindowList.macVideoLab	Int?	claimed	mac-video-lab	skipped
+case	StudioColor.c420	"420-8"	claimed	mac-video-lab	born with its enum
+case	StudioColor.c422	"422-10"	claimed	mac-video-lab	born with its enum
+case	StudioColor.c444	"444-8"	claimed	mac-video-lab	born with its enum
+case	StudioColor.c444Ten	"444-10"	claimed	mac-video-lab	born with its enum
+kind	200	macText	claimed	mac-video-lab	gated: WindowList.macVideoLab
+field	Viewport.macText	Bool?	claimed	mac-video-lab	skipped
+kind	201	macReceipt	claimed	mac-video-lab	gated: WindowList.macVideoLab
+field	Viewport.macFrameAck	Bool?	claimed	mac-video-lab	skipped
+field	WindowList.macProgress	Bool?	claimed	mac-milestones	skipped
+field	WindowList.macQueueStatus	Bool?	claimed	mac-milestones	skipped
+kind	202	macProgress	claimed	mac-milestones	gated: WindowList.macProgress
+field	WindowList.macSurfaces	Bool?	claimed	mac-milestones	skipped
+kind	203	macSurfaces	claimed	mac-milestones	gated: WindowList.macSurfaces
+kind	204	macSurfaceFrame	claimed	mac-milestones	gated: WindowList.macSurfaces
+kind	205	macSurfaceInput	claimed	mac-milestones	gated: WindowList.macSurfaces
+field	WindowList.macFeedback	Bool?	claimed	mac-milestones	skipped
+field	WindowList.macQoEObservation	Bool?	claimed	mac-milestones	skipped
+field	Viewport.macCache	Bool?	claimed	mac-milestones	skipped
+kind	206	macQoE	claimed	mac-milestones	gated: WindowList.macQoEObservation
+kind	207	macTextRef	claimed	mac-milestones	gated: WindowList.macFeedback
+kind	208	macTextMiss	claimed	mac-milestones	gated: WindowList.macFeedback
+field	MacSurface.height	Int	claimed	mac-milestones	gated: WindowList.macSurfaces
+field	MacSurface.motion	Bool	claimed	mac-milestones	gated: WindowList.macSurfaces
+field	MacSurface.slot	UInt32?	claimed	mac-milestones	gated: WindowList.macSurfaces
+field	MacSurface.visible	Bool	claimed	mac-milestones	gated: WindowList.macSurfaces
+field	MacSurface.width	Int	claimed	mac-milestones	gated: WindowList.macSurfaces
+field	MacSurface.window	UInt32?	claimed	mac-milestones	gated: WindowList.macSurfaces
+field	RenderReport.corrupt	Int	claimed	mac-milestones	gated: WindowList.macFeedback
+field	RenderReport.delayMS	Double	claimed	mac-milestones	gated: WindowList.macFeedback
+field	RenderReport.dropped	Int	claimed	mac-milestones	gated: WindowList.macFeedback
+field	RenderReport.frames	Int	claimed	mac-milestones	gated: WindowList.macFeedback
+field	SurfaceInput.event	InputEvent	claimed	mac-milestones	gated: WindowList.macSurfaces
+field	SurfaceInput.slot	UInt32	claimed	mac-milestones	gated: WindowList.macSurfaces
+mackey	PlayRemoteSound	RemoteWindows.swift	claimed	mac-milestones	skipped
+mackey	RemoteDockIcons	DockProxies.swift	claimed	mac-milestones	skipped
+field	Viewport.macRefreshCapture	Bool?	claimed	mac-native-parity	skipped
+field	WindowList.macSurfaceSlots	Int?	claimed	mac-native-parity	skipped
+mackey	SillClient.captureSystemShortcuts	SystemKeyTap.swift	claimed	mac-native-parity	ignored
+mackey	SillTopMenu	RemoteWindows.swift	claimed	mac-native-parity	ignored
+mackey	SillWindowPill	RemoteWindows.swift	claimed	mac-native-parity	ignored
+field	Hello.macFileDrag	Bool?	claimed	mac-native-drag	skipped
+field	WindowList.macFileDrag	Bool?	claimed	mac-native-drag	skipped
+kind	209	macFileDrag	claimed	mac-native-drag	gated: WindowList.macFileDrag
+field	MacDrag.id	UInt32	claimed	mac-native-drag	gated: WindowList.macFileDrag
+field	MacDrag.name	String?	claimed	mac-native-drag	gated: WindowList.macFileDrag
+field	MacDrag.operation	String	claimed	mac-native-drag	gated: WindowList.macFileDrag
+field	MacDrag.request	UInt32?	claimed	mac-native-drag	gated: WindowList.macFileDrag
+field	MacDrag.source	StreamSource	claimed	mac-native-drag	gated: WindowList.macFileDrag
+field	MacDrag.x	Double	claimed	mac-native-drag	gated: WindowList.macFileDrag
+field	MacDrag.y	Double	claimed	mac-native-drag	gated: WindowList.macFileDrag
+field	WindowList.macAuxiliaryMouse	Bool?	claimed	mac-auxiliary-mouse	skipped
+case	PointerAction.middleDown		claimed	mac-auxiliary-mouse	gated: WindowList.macAuxiliaryMouse
+case	PointerAction.middleUp		claimed	mac-auxiliary-mouse	gated: WindowList.macAuxiliaryMouse
+case	PointerAction.button3Down		claimed	mac-auxiliary-mouse	gated: WindowList.macAuxiliaryMouse
+case	PointerAction.button3Up		claimed	mac-auxiliary-mouse	gated: WindowList.macAuxiliaryMouse
+case	PointerAction.button4Down		claimed	mac-auxiliary-mouse	gated: WindowList.macAuxiliaryMouse
+case	PointerAction.button4Up		claimed	mac-auxiliary-mouse	gated: WindowList.macAuxiliaryMouse

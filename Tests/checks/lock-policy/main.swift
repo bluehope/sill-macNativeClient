@@ -411,6 +411,27 @@ for rd in readings { for kind in gateKinds { for picture in pictures {
     }
     check(got == want, "\(rd): kind \(kind.rawValue) (\(picture.map { "\($0)" } ?? "no picture")) \(want ? "withheld" : "sent")")
 } } }
+// A lock can arrive after the coordinator created an offer but before the network queue sends it.
+for rd in readings {
+    for kind: StreamMessageKind in [.macText, .macTextRef, .macSurfaces, .macSurfaceFrame, .macFileDrag] {
+        check(P.withheld(kind, picture: nil, reading: rd) == rd.locked, "native output gate \(kind.rawValue) \(rd)")
+        check(P.withheld(kind, picture: nil, reading: rd, offConsoleView: true), "no native extensions in view \(kind.rawValue) \(rd)")
+    }
+    var incoming = WindowList(macName: "Fixture", windows: [], active: .desktop)
+    incoming.macFileDrag = true
+    incoming.macSurfaces = true
+    incoming.macSurfaceSlots = 2
+    incoming.macFeedback = true
+    incoming.macQoEObservation = true
+    incoming.macProgress = true
+    incoming.macQueueStatus = true
+    let outgoing = P.list(incoming, reading: rd)
+    check(outgoing.macFileDrag == (rd.locked ? nil : true) && outgoing.macSurfaces == (rd.locked ? nil : true)
+          && outgoing.macSurfaceSlots == (rd.locked ? nil : 2) && outgoing.macFeedback == (rd.locked ? nil : true)
+          && outgoing.macQoEObservation == (rd.locked ? nil : true)
+          && outgoing.macQueueStatus == (rd.locked ? nil : true)
+          && outgoing.macProgress == (rd.locked ? nil : true), "native capabilities follow lock \(rd)")
+}
 let gate = LockGate()
 check(gate.reading == .unlocked && gate.established && !gate.withholds(.frame), "a server's own gate never locks (the harnesses)")
 let session = LockGate(.offConsole, established: false)

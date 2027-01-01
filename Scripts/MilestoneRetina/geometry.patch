@@ -1,0 +1,11 @@
+--- a/Tests/MacViewerTests/StreamTests.swift
++++ b/Tests/MacViewerTests/StreamTests.swift
+@@ -60,7 +60,7 @@
+             } else if retina { p.environment?["SILL_TEST_SOFTWARE_RETINA"] = "1" }
+             p.environment?["SILL_TEST_VIRTUAL_DESKTOP"] = "1"
+-            p.environment?["SILL_TEST_STILL_AFTER"] = retina ? "6" : "0.8"
++            p.environment?["SILL_TEST_STILL_AFTER"] = retina ? "0.25" : "0.8"
+         }
+         p.standardOutput = log
+         p.standardError = log
+         group.lock()

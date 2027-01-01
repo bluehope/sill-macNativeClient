@@ -53,7 +53,7 @@ enum DisplayMakeGuard {
     /// The role and the time a marker gives; nil for anything else (a marker half written still counts as found).
     static func parse(_ text: String) -> (role: String, at: Date)? {
         let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
-        guard parts.count == 2, ["stage", "desktop"].contains(String(parts[0])), let date = iso.date(from: String(parts[1])) else { return nil }
+        guard parts.count == 2, ["stage", "desktop", "auxiliary"].contains(String(parts[0])), let date = iso.date(from: String(parts[1])) else { return nil }
         return (String(parts[0]), date)
     }
 
@@ -69,7 +69,7 @@ enum DisplayMakeGuard {
     /// The launch's line when the last run left a marker (`marker`: its text); nil when it left none.
     static func launchLine(marker: String?, stops: Int) -> String? {
         guard let marker else { return nil }
-        let which = parse(marker).map { "its \($0.role == "stage" ? "window" : "Desktop") display, \(iso.string(from: $0.at))" }
+        let which = parse(marker).map { "its \($0.role == "stage" ? "window" : ($0.role == "auxiliary" ? "auxiliary" : "Desktop")) display, \(iso.string(from: $0.at))" }
         if holds(stops: stops) {
             return "Sill stopped while making a display last time (\(stops) runs in a row\(which.map { ": " + $0 } ?? "")); "
                 + "it makes none by itself until you choose Try Again in Settings › Virtual Display."

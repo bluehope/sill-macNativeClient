@@ -5,6 +5,8 @@
 # main.swift, which reads the wiring as text in the repository it is given.
 WT=$1; OUT=$2; T=$(mktemp -d)
 sed '/^import StreamProtocol$/d' "${3:-$WT/Sources/SillHost/SillDisplayRole.swift}" > "$T/SillDisplayRole.swift"
+# The slot bound is the same one validated on the wire.
+sed '/^public struct SurfaceInput/,$d' "$WT/Sources/StreamProtocol/MacSurface.swift" > "$T/MacSurface.swift"
 cp "$WT/Sources/StreamProtocol/DesktopDisplays.swift" "$T/DesktopDisplays.swift"
 cp "$WT/Sources/SillHost/DisplayMakeGuard.swift" "$T/DisplayMakeGuard.swift"
 cp "$(dirname "$0")/main.swift" "$T/main.swift"

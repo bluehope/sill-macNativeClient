@@ -11,7 +11,10 @@ let package = Package(
         .library(name: "SillAudio", targets: ["SillAudio"]),
         // The CLI keeps the product name SillHost, so `swift run -c release SillHost …` and
         // .build/release/SillHost are what they always were.
+        .executable(name: "SillDockProxy", targets: ["SillDockProxy"]),
+        .executable(name: "SillViewer", targets: ["SillViewer"]),
         .executable(name: "SillHost", targets: ["SillHostCLI"]),
+        .executable(name: "SillStudio", targets: ["SillStudio"]),
         // Sill.app's executable. Scripts/make-app.sh wraps it into the bundle and signs it.
         .executable(name: "SillMenuBar", targets: ["SillMenuBar"]),
         // Sill Camera, the Core Media I/O camera extension (docs/camera-plan.md §7): Scripts/make-app.sh embeds it in
@@ -21,6 +24,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "StreamProtocol"),
+        .executableTarget(name: "SillDockProxy"),
+        .target(name: "MacViewerKit", dependencies: ["StreamProtocol", "SillAudio"]),
+        .executableTarget(name: "SillViewer", dependencies: ["StreamProtocol", "MacViewerKit"]),
+        .testTarget(name: "MacViewerTests", dependencies: ["StreamProtocol", "MacViewerKit", "SillViewer"]),
         // AudioToolbox and Foundation only, and nothing of the wire, so the checks and the sound's
         // harness compile its files as they are (Tests/checks/audio-*, Scripts/audio).
         .target(name: "SillAudio"),
@@ -32,6 +39,7 @@ let package = Package(
         .target(name: "SillHostCore", dependencies: ["StreamProtocol", "SillAudio", "CameraFeed"], path: "Sources/SillHost"),
         // The command-line host: flags, the run loop, the Terminal permission hint.
         .executableTarget(name: "SillHostCLI", dependencies: ["SillHostCore", "StreamProtocol"]),
+        .executableTarget(name: "SillStudio", dependencies: ["SillHostCore", "StreamProtocol"]),
         // The menu bar app: status item, Settings and Log windows (AppKit lifecycle, SwiftUI panes), and Sill Camera's
         // feed (CameraSink) and installation (CameraExtensionManager).
         .executableTarget(name: "SillMenuBar", dependencies: ["SillHostCore", "StreamProtocol", "CameraFeed"]),

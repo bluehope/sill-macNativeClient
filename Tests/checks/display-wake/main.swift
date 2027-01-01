@@ -131,7 +131,16 @@ for raw in 0...255 {
 // kind 8 it amounts to (`tookTouches`: a press as a finger lands, a move while one is down), so kind 8's rules hold for it
 // and a device that only turns its Touch Mode (`on`) wakes nothing.
 // 66, the post-quantum identity's proof (branch pqc-identity): not one, each side sends it by itself once a connection.
-eq(kinds, 52, "every kind there is decided (a new kind: say here whether it is a person at the device)")
+// Negotiated Mac packets do not wake the screen on their own. Only after
+// peer, bounds and slot checks does the coordinator turn a side input into
+// ordinary .input. Classifying the envelope would count it twice.
+let envelopes: [Kind] = [.macText, .macReceipt, .macProgress, .macSurfaces, .macSurfaceFrame,
+                         .macSurfaceInput, .macQoE, .macTextRef, .macTextMiss, .macFileDrag]
+for (offset, kind) in envelopes.enumerated() {
+    eq(kind.rawValue, UInt8(200 + offset), "Mac envelope wire identity")
+    eq(fresh.activity(msg(kind, tap), at: 100), nil, "a raw Mac envelope is never user activity")
+}
+eq(kinds, 52 + envelopes.count, "every kind there is decided (a new kind: say here whether it is a person at the device)")
 for (raw, what) in [(6, "a pick, the device's own Desktop request among them"), (9, "the viewport"), (17, "a settings change"),
                     (21, "show your pairing code"), (27, "a menu fetched"), (32, "the clipboard"),
                     (43, "the Mac's sound, which only a host sends"), (44, "a keyframe request"),
@@ -455,6 +464,15 @@ let downR = InputEvent.pointer(.rightDown, x: 0.4, y: 0.6), upR = InputEvent.poi
 let goesOn = { (e: InputEvent) in W.Passed(event: e, waking: false) }
 let heldPress = { (x: Double, y: Double) in W.Passed(event: .pointer(.move, x: x, y: y), waking: true) }
 let heldRelease = W.Passed(event: nil, waking: false)
+
+for button in AuxiliaryMouseButton.allCases {
+    var wake = W(testHost: false)
+    let down = InputEvent.pointer(button.down, x: 0.25, y: 0.75)
+    let up = InputEvent.pointer(button.up, x: 0.25, y: 0.75)
+    eq(wake.pass(down, from: devA, at: 0, asleep: { true }), heldPress(0.25, 0.75), "wake with auxiliary button")
+    eq(wake.pass(upR, from: devA, at: 0.1, asleep: { false }), goesOn(upR), "keep right button independent")
+    eq(wake.pass(up, from: devA, at: 0.2, asleep: { false }), heldRelease, "consume matching auxiliary up")
+}
 
 eq(W.wakeGrace, 5, "presses held back for 5 s from the first while the display keeps reading asleep")
 do {
