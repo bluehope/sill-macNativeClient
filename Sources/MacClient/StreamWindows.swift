@@ -78,9 +78,6 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         client.$hostBadges.removeDuplicates().sink { [weak self] badges in
             DispatchQueue.main.async { windowLog("dock: badges on the other Mac: \(badges)"); self?.syncDock() }
         }.store(in: &subscriptions)
-        client.$hostAudio.removeDuplicates().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.requestSideStreams() }
-        }.store(in: &subscriptions)
         let feeds = sideFeeds, route = router
         // Side streams through the router: never into the window the main stream draws, and a side
         // frame only after its own parameter sets (MainRouter).
@@ -224,8 +221,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             return id
         }
         // Every window with what belongs to it: its menus, popovers, sheets and the system's panels.
-        client.requestSideStreams(ids, wholeApp: true, screen: Self.largestScreen,
-                                  audio: client.hostAudio && AudioPlayer.enabled ? true : nil, audioCodec: AudioPlayer.codec)
+        client.requestSideStreams(ids, wholeApp: true, screen: Self.largestScreen)
     }
 
     /// This Mac's largest display, in points: the room the host keeps for each window (Sill's desk).

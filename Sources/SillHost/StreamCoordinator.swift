@@ -280,6 +280,77 @@ package final class StreamCoordinator {
             pushNativeTouch()                       // and the touchscreen follows to the display shown
         }
     }
+    /// An app's Dock menu and badges, for a Mac client's Dock icon of it (kind 39).
+    private let dockMenus = DockMenus()
+    private var dockMenuAskedAt: [ObjectIdentifier: CFAbsoluteTime] = [:]
+    private var dockBadges: [String: String] = [:]
+
+    /// The Dock badges of the listed apps, read at each look at the windows while a Mac client shows some.
+    private func readDockBadges() {
+        guard !synthetic, sideStreams.wanted, !lockReading.locked else { dockBadges = [:]; return }
+        dockMenus.badges { [weak self] all in
+            Task { @MainActor in
+                guard let self, self.sideStreams.wanted else { return }
+                let listed = Set(self.catalog.infos.map(\.bundleID))
+                let badges = all.filter { listed.contains($0.key) }
+                guard badges != self.dockBadges else { return }
+                self.dockBadges = badges
+                self.broadcastList()
+            }
+        }
+    }
+
+    /// A Mac client's Dock icon asks for its app's menu here, or presses an item of it. Two a second at most.
+    private func dockMenu(_ ask: DockMenu, from connection: NWConnection) {
+        let id = ObjectIdentifier(connection), now = CFAbsoluteTimeGetCurrent()
+        guard !synthetic, now - (dockMenuAskedAt[id] ?? 0) >= 0.5 else { return }
+        dockMenuAskedAt[id] = now
+        func answer(_ menu: DockMenu) {
+            server.send(StreamMessage(kind: .dockMenu, timestamp: Date().timeIntervalSince1970, isKeyframe: false, payload: Wire.encode(menu)), to: connection)
+        }
+        let titles = Set(catalog.windows.filter { $0.owningApplication?.bundleIdentifier == ask.app }.compactMap(\.title))
+        if let press = ask.press {
+            dockMenus.press(ask.app, id: press, title: ask.title ?? "", windowTitles: titles) { pressed in
+                answer(DockMenu(app: ask.app, token: ask.token, pressed: pressed))
+            }
+        } else {
+            dockMenus.read(ask.app, windowTitles: titles) { items in answer(DockMenu(app: ask.app, token: ask.token, items: items)) }
+        }
+    }
+
+    /// Where the last input over a window beside the picked one landed, and whether that window is on top there.
+    private var sideLanding: (window: UInt32, at: CFAbsoluteTime, rect: CGRect, onTop: Bool)?
+
+    /// A scroll, or the pointer moving, over a window a device shows beside the picked one (WindowInput). The window under the
+    /// pointer gets it, as on any Mac, so it goes only where that window is on top. A covered one is raised by the scroll, and
+    /// takes the next: raised alone, its app is not made active.
+    private func sideInput(_ event: InputEvent, over window: UInt32, from device: ObjectIdentifier) {
+        guard WindowInput.allowed(event), sideStreams.streams(window) else { return }
+        let now = CFAbsoluteTimeGetCurrent()
+        if sideLanding?.window != window || now - (sideLanding?.at ?? 0) > 0.1 {
+            guard let rect = Self.liveBounds(of: window), let x = Self.fraction(event) else { return }
+            let point = CGPoint(x: rect.minX + x.x * rect.width, y: rect.minY + x.y * rect.height)
+            let onTop = Self.topmostWindow(at: point)?.id == window
+            sideLanding = (window, now, rect, onTop)
+            if !onTop, !synthetic, case .scroll = event, let w = catalog.window(id: window), let element = sizer.element(for: w),
+               now - lastRaiseCheck > 0.5 {
+                lastRaiseCheck = now
+                if WindowSizer.raise(element) { Stats.shared.bump("win.raised") }
+                sideLanding = nil
+            }
+        }
+        if let landing = sideLanding, landing.onTop { deliver(event, in: landing.rect, from: device) }
+    }
+
+    /// Where a pointer's move or a scroll is, as a fraction of its picture.
+    private static func fraction(_ event: InputEvent) -> CGPoint? {
+        switch event {
+        case .pointer(_, let x, let y): return CGPoint(x: x, y: y)
+        case .scroll(let x, let y, _, _), .scrollGesture(_, let x, let y, _): return CGPoint(x: x, y: y)
+        default: return nil
+        }
+    }
+
     /// The color the stream should have: what every connected device asks for, when they ask for the same. 4:2:0 in HDR, on the
     /// software encoder, and after this Mac's encoder refused the other.
     private var wantedColor: VideoColor {
@@ -1410,6 +1481,7 @@ package final class StreamCoordinator {
                 self.macKeys.left(id)
                 self.unlockRefusedAt[id] = nil
                 self.sideStreams.deviceLeft(id)
+                self.dockMenuAskedAt[id] = nil
                 self.keyframeRequestAt[id] = nil
                 self.viewportRefusedLineAt[id] = nil
                 self.deviceIcons[id] = nil
@@ -3081,6 +3153,9 @@ package final class StreamCoordinator {
             // list: the Desktop at a connection's start or once the Mac stopped it, and after a move
             // what it watched, the Desktop or a window).
             await handlePick(source, why: .picked(device: deviceName(id: ObjectIdentifier(connection)), fromNothing: active == .none))
+        case .dockMenu:
+            guard let ask = Wire.decode(DockMenu.self, from: message.payload) else { LostInputs.count(.undecodable, from: sender); return }
+            if !reading.locked { dockMenu(ask, from: connection) }
         case .sideStreams:
             // More windows live at once, for a device that shows each as a window of its own (SideStreams).
             guard let request = Wire.decode(SideStreamRequest.self, from: message.payload) else { LostInputs.count(.undecodable, from: sender); return }
@@ -3124,6 +3199,9 @@ package final class StreamCoordinator {
             guard let event = passed?.event else { LostInputs.count(input == nil ? .undecodable : .heldRelease, from: sender); return }
             cursorShapes.used()
             let device = ObjectIdentifier(connection)
+            if sideStreams.asked(by: device), let window = WindowInput.decode(message.payload)?.window {
+                if active != .window(window) { sideInput(event, over: window, from: device); return }
+            }
             guard let rect = currentSourceRect() else {
                 // Nothing streams (between sources, or the stream stopped: the window closed under a
                 // drag): input has nowhere to land. The up of a key or a button the Mac has down still
@@ -6277,6 +6355,7 @@ package final class StreamCoordinator {
     private func catalogPolled() {
         menusPolled()
         sideStreams.changed()
+        readDockBadges()
         Task { await followColor() }
         // Another keyboard layout since the last list: the caps of a device's own keyboard follow it (KeyLegends).
         if !lockReading.locked, injector.keyLegends() != sentLegends { broadcastList() }
@@ -10240,6 +10319,10 @@ package final class StreamCoordinator {
         list.sideStreams = SideStreams.maxWindows
         // And in the color a device asks for (wantedColor).
         list.videoColors = VideoColor.generation
+        // And a scroll over one of them, and its apps' Dock menus and badges.
+        list.windowInput = true
+        list.dockMenu = true
+        list.badges = dockBadges.isEmpty ? nil : dockBadges
         // And takes a mouse's middle and side buttons (AuxiliaryMouseButton).
         list.middleButton = true
         list.sideButtons = true

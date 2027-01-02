@@ -32,7 +32,6 @@ final class StreamClient: ObservableObject {
     private var list: WindowList?
     @Published private(set) var hostClipboard: Int?
     @Published private(set) var hostSideStreams = 0
-    @Published private(set) var hostAudio = false
     @Published private(set) var hostRebuildDesk = false
     @Published private(set) var hostBadges: [String: String] = [:]
     @Published private(set) var hostDisplays: [DisplayInfo] = []
@@ -164,6 +163,7 @@ final class StreamClient: ObservableObject {
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         var hello = Hello(appVersion: version, protocol: SillProtocol.current, device: "Mac", name: Host.current().localizedName)
+        hello.audio = AudioCodec.devicePlays
         if Self.startsOnVirtualDesktop { hello.desktopStart = DesktopDisplays.startGeneration }
         link.start { link in
             link.send(.hello, Wire.encode(hello))   // the first message of every session
@@ -194,7 +194,7 @@ final class StreamClient: ObservableObject {
         list = nil
         (hostVersion, hostSettings, hostClipboard, cursorShape, theirPointer, desktopDisplay, videoColor) = (nil, nil, nil, nil, nil, nil, nil)
         (windows, apps, hostDisplays, hostBadges, thumbnails) = ([], [], [], [:], [:])
-        (hostSideStreams, hostAudio, hostRebuildDesk, active, videoSize) = (0, false, false, .none, .zero)
+        (hostSideStreams, hostRebuildDesk, active, videoSize) = (0, false, .none, .zero)
         settle(menus.reset())
         queue.async { [displayView] in displayView.clear() }
     }
@@ -268,6 +268,7 @@ final class StreamClient: ObservableObject {
         case .macMenu: if let menu = Wire.decode(MacMenu.self, from: data) { main { $0.took(menu) } }
         case .clipboard:
             if data.count <= ClipboardPolicy.maxPayload, let clip = Wire.decode(Clipboard.self, from: data) { main { $0.onClipboard?(clip) } }
+        case .audio: onAudio?(data)
         case .takenBack: if let back = Wire.decode(TakenBack.self, from: data) { main { $0.onTakenBack?(back.windows) } }
         case .dockMenu: if let menu = Wire.decode(DockMenu.self, from: data) { main { $0.onDockMenu?(menu) } }
         case .dragOffer: if let offer = Wire.decode(DragOffer.self, from: data) { main { $0.onDragOffer?(offer) } }
@@ -290,7 +291,6 @@ final class StreamClient: ObservableObject {
         if windows != list.windows { windows = list.windows }
         if hostClipboard != list.clipboard { hostClipboard = list.clipboard }
         if hostSideStreams != list.sideStreams ?? 0 { hostSideStreams = list.sideStreams ?? 0 }
-        if hostAudio != (list.audio == true) { hostAudio = list.audio == true }
         if hostRebuildDesk != (list.rebuildDesk == true) { hostRebuildDesk = list.rebuildDesk == true }
         if hostBadges != list.badges ?? [:] { hostBadges = list.badges ?? [:] }
         if hostDisplays != list.displays ?? [] { hostDisplays = list.displays ?? [] }
@@ -304,6 +304,7 @@ final class StreamClient: ObservableObject {
         connectedAt = Date()
         status = "Connected to \(list.macName)"
         send(.fetchMenu, payload: Wire.encode(FetchMenu(token: nextMenuToken())))
+        takesSound(AudioPlayer.enabled)
         if let viewport = lastViewport {
             lastViewport = nil
             sendViewport(viewport)
@@ -392,10 +393,15 @@ final class StreamClient: ObservableObject {
         send(.viewport, payload: Wire.encode(viewport))
     }
 
-    func requestSideStreams(_ windows: [UInt32], wholeApp: Bool? = nil, screen: CGSize? = nil, audio: Bool? = nil, audioCodec: String? = nil) {
+    func requestSideStreams(_ windows: [UInt32], wholeApp: Bool? = nil, screen: CGSize? = nil) {
         guard hostSideStreams > 0 else { return }
         send(.sideStreams, payload: Wire.encode(SideStreamRequest(windows: windows, wholeApp: wholeApp,
-            screen: screen.map { [Double($0.width), Double($0.height)] }, audio: audio, audioCodec: audioCodec)))
+            screen: screen.map { [Double($0.width), Double($0.height)] })))
+    }
+
+    /// Play Sound in the menu: off, the other Mac sends none.
+    func takesSound(_ on: Bool) {
+        if DeviceTakes.hostSays(list?.deviceTakes) { send(.deviceTakes, payload: Wire.encode(DeviceTakes(sound: on))) }
     }
 
     /// Only to a Mac that shares its clipboard, and an image only to one that takes images.

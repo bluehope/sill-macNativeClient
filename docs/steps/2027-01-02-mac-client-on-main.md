@@ -10,7 +10,7 @@ mouse's buttons, the middle and side ones too. `Tests/MacClientTests` does all o
 **Several windows live at once** (kinds 29 to 31, `SideStreams`): the host captures each window the client shows beside
 the picked one, where it is on the Mac, at 15 pictures a second and the stream's own resolution, six at most. Clicking one
 brings it forward and makes it the main stream. None is captured or sent while the Mac is locked. Unlike in #66, no window
-moves to a display of Sill's own, and a window behind takes no scroll yet.
+moves to a display of Sill's own, and a window behind takes a scroll only where nothing covers it on that Mac: a covered one is raised first.
 
 **The Desktop at the size of its window.** Main's Virtual Desktop already makes a display for the device that shows it, at
 Retina, and follows that device's size. The client starts on it where the host has it turned on, and its menu has the switch,
@@ -29,8 +29,10 @@ last picture dimmed, and take up their streams again. They also stay while the o
 has 4:2:0 and the two 10-bit ones too. The client asks in its viewport (`Viewport.color`), and the host streams what every
 connected device asks for, or 4:2:0 when they differ, in HDR, and where its encoder or the client's decoder refuses.
 
-**Off until the host has it again:** Dock menus, live drags, files dropped on a window, badges, the sound, and choosing a
-display by its ID. The client asks for each only when a host says it takes it.
+**Sound, Dock menus and badges.** The client plays main's own sound (kind 43) in place of #66's. Dock menus and badges are
+#66's `DockMenus`, back in the host.
+
+**Off until the host has it again:** files dragged between the two Macs, and choosing a display by its ID.
 
 **What changed to get here**
 

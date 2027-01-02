@@ -73,6 +73,11 @@ final class SideStreams {
         if asked.removeValue(forKey: id) != nil { changed() }
     }
 
+    /// Whether any device shows this Mac's windows as its own: a Mac client.
+    var wanted: Bool { !asked.isEmpty }
+    func asked(by device: ObjectIdentifier) -> Bool { asked[device] != nil }
+    func streams(_ window: UInt32) -> Bool { streams[window] != nil }
+
     /// The window list, the main stream, the lock or its quality may have changed. Costs nothing with nothing asked or running.
     func changed() {
         guard !asked.isEmpty || !streams.isEmpty else { return }
