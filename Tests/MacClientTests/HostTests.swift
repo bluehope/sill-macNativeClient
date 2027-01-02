@@ -117,6 +117,32 @@ final class HostTests: XCTestCase {
         print("viewer test: \(frames) frames")
     }
 
+    /// The host stops answering with its connection open, as when a network goes away. The windows wait for it.
+    @MainActor
+    func testASilentHost() throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let host = try start()
+        let client = StreamClient()
+        client.picksDesktopItself = false
+        let windows = StreamWindows(client: client)
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { windows.closeAll(); client.disconnect() }
+        wait("connected") { client.connected }
+        windows.open(.desktop, focus: false)
+        client.select(.desktop)
+        wait("the Desktop") { client.active == .desktop }
+
+        kill(host.process.processIdentifier, SIGSTOP)
+        wait("the silence noticed") { client.reconnecting && !client.connected }
+        windows.hold()
+        XCTAssertEqual(windows.openSources, [.desktop])
+        kill(host.process.processIdentifier, SIGCONT)
+        wait("connected again", 30) { client.connected && !client.reconnecting }
+        XCTAssertEqual(windows.openSources, [.desktop])
+        windows.resume()
+        wait("the Desktop again") { client.active == .desktop }
+    }
+
     /// The Virtual Desktop has the size of the window here, and follows it. The host only says that it makes the display.
     @MainActor
     func testTheVirtualDesktopFollowsTheWindow() throws {

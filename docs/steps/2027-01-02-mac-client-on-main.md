@@ -21,6 +21,10 @@ screen, so a window can grow to 5120 × 2880 in place. Before, it stopped at 409
 goes to the other Mac as what it means (main's `InputEvent.inputSource`), so the two Macs may use different shortcuts. It is
 in the menu too.
 
+**A connection that went comes back by itself.** The client ends a link that says nothing for 6 s, and checks it at once when
+this Mac wakes up or changes networks. It then tries the Mac's addresses until it answers. Its windows stay meanwhile, their
+last picture dimmed, and take up their streams again. They also stay while the other Mac is locked.
+
 **Off until the host has it again:** Dock menus, live drags, files dropped on a window, badges, the sound, and choosing a
 display by its ID. The client asks for each only when a host says it takes it.
 
