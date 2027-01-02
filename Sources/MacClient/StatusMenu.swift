@@ -170,8 +170,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
         panel.prompt = "Save Here"
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        let chosen: (NSApplication.ModalResponse) -> Void = { [client] answer in
+            if answer == .OK, let folder = panel.url { client.getFiles(into: folder) }
+        }
+        let window = app.windows.front
+        window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        if panel.runModal() == .OK, let folder = panel.url { client.getFiles(into: folder) }
+        guard let window else { return panel.begin(completionHandler: chosen) }
+        if window.attachedSheet == nil { panel.beginSheetModal(for: window, completionHandler: chosen) }
     }
 
     /// What gives way on `display` while the link is behind.
