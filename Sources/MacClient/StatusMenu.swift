@@ -52,7 +52,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
             menu.addItem(captureItem())
             menu.addItem(shareClipboardItem())
-            if ClipboardPolicy.viewerNeedsAccessHelp(access: ClipboardPasteboard.access, switchOn: ClipboardSync.enabled) {
+            menu.addItem(clipboardChoices())
+            if ClipboardPolicy.viewerNeedsAccessHelp(access: ClipboardPasteboard.access, switchOn: ClipboardSync.enabled && ClipboardSync.Part.sends.on) {
                 let allow = action("Allow Clipboard Access…") {
                     if !NSWorkspace.shared.open(ClipboardPolicy.pastePrivacyURL),
                        let root = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
@@ -371,6 +372,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func shareClipboardItem() -> NSMenuItem {
         let item = toggle("Share Clipboard", ClipboardSync.enabled) { ClipboardSync.enabled.toggle() }
         item.toolTip = ClipboardPolicy.hostTakes(client.hostClipboard) ? "Copies on either Mac paste on the other." : "\(client.macName)’s Sill does not share its clipboard yet."
+        item.isEnabled = ClipboardPolicy.hostTakes(client.hostClipboard)
+        return item
+    }
+
+    /// What Share Clipboard shares, and its text once by hand.
+    private func clipboardChoices() -> NSMenuItem {
+        let names: [(ClipboardSync.Part, String)] = [(.sends, "Send Copies Made Here"), (.receives, "Receive Copies from \(client.macName)"), (.images, "Include Images")]
+        let parts = names.map { part, name in
+            let item = toggle(name, part.on) { part.on.toggle() }
+            item.isEnabled = ClipboardSync.enabled
+            return item
+        }
+        let now = action("Send Text Now") { [weak self] in self?.app.clipboardSync?.sendNow() }
+        let item = submenu("Clipboard", parts + [.separator(), now])
         item.isEnabled = ClipboardPolicy.hostTakes(client.hostClipboard)
         return item
     }
