@@ -550,7 +550,7 @@ extension StreamInputView {
     }
 
     private func acceptsDrop(_ sender: NSDraggingInfo) -> Bool {
-        client.hostFileDrop && client.connected && !LiveDrop.files(sender).isEmpty
+        (client.hostFileDrop || client.hostTakesFiles) && client.connected && !LiveDrop.files(sender).isEmpty
             && display.fraction(of: convert(sender.draggingLocation, from: nil)) != nil
     }
 
@@ -559,6 +559,11 @@ extension StreamInputView {
             return live.drop(sender, window: sourceWindowID, at: display.fraction(of: convert(sender.draggingLocation, from: nil), clamped: true) ?? .zero)
         }
         let urls = LiveDrop.files(sender)
+        if !client.hostFileDrop, client.hostTakesFiles {
+            guard !urls.isEmpty, let at = display.fraction(of: convert(sender.draggingLocation, from: nil)) else { return false }
+            client.sendFiles(urls, droppedAt: at)
+            return true
+        }
         guard client.hostFileDrop, !urls.isEmpty, let at = display.fraction(of: convert(sender.draggingLocation, from: nil)) else { return false }
         Self.send(urls, at: at, client: client)
         return true

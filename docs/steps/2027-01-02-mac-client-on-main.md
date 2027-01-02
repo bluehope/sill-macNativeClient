@@ -32,7 +32,10 @@ connected device asks for, or 4:2:0 when they differ, in HDR, and where its enco
 **Sound, Dock menus and badges.** The client plays main's own sound (kind 43) in place of #66's. Dock menus and badges are
 #66's `DockMenus`, back in the host.
 
-**Off until the host has it again:** files dragged between the two Macs, and choosing a display by its ID.
+**Files go both ways** over main's own transfers: dropped on the picture, or with Get Files in the menu, whose files the person
+at the other Mac picks. #66's live drags between the two Macs are not back.
+
+**Off until the host has it again:** choosing a display by its ID.
 
 **What changed to get here**
 
