@@ -41,6 +41,14 @@ displays to the other Mac, each at Retina and its own size (5120 Ã— 2880, 3840 Ã
 size in place, and remove it. They go 30 s after the client left. Only Sill.app makes them, not the command-line host. Written
 from a version that ran between two Macs, and not yet run in this form.
 
+**A window's size follows both ways.** One resized on the other Mac resizes here, within about 0.2 s for the picked window
+(`SettledWindowSize`), and the other way as before.
+
+**A password typed fast at the lock screen keeps its letters** (`LoginKeyGate`).
+
+**Left out on purpose:** frame acknowledgements, a lossless patch over still text, and a tile cache. They were tried between
+two Macs. They were off in the version in daily use, because scrolling answered later with them in the usual case.
+
 **What changed to get here**
 
 - The host and the iOS app are main's. The host gained the middle and side buttons.
