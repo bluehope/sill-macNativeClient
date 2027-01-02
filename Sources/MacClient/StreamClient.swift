@@ -590,6 +590,7 @@ private final class LinkMeter {
             ages.append(max(0, (Date().timeIntervalSince1970 - header.timestamp) * 1000))
         case .pong where data.count >= 8:
             let sent = Double(bitPattern: data.prefix(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) })
+            guard sent > 0 else { break }                                   // SessionLink's own question, which has no time
             let now = ProcessInfo.processInfo.systemUptime, before = pressure.level
             trips.append((now - sent) * 1000)
             pressure.observe(rtt: now - sent, at: now)
