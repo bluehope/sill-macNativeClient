@@ -52,7 +52,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
             menu.addItem(captureItem())
             menu.addItem(shareClipboardItem())
-            if ClipboardPolicy.viewerNeedsAccessHelp(access: ClipboardPasteboard.access, switchOn: ClipboardSync.enabled) {
+            menu.addItem(clipboardChoices())
+            if ClipboardPolicy.viewerNeedsAccessHelp(access: ClipboardPasteboard.access, switchOn: ClipboardSync.enabled && ClipboardSync.Part.sends.on) {
                 let allow = action("Allow Clipboard Access…") {
                     if !NSWorkspace.shared.open(ClipboardPolicy.pastePrivacyURL),
                        let root = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
@@ -207,27 +208,35 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
             menu.addItem(submenu("Virtual Desktop Size", sizes, subtitle: DesktopSize.current.label))
         }
-        if client.hostAddsDisplays { addedDisplayItems(into: menu) }
+        guard client.hostAddsDisplays else { return }
+        addedDisplayItems(into: menu)
+        menu.addItem(action("Manage Displays…") { [weak self] in self?.app.windows.displayPanel.show() })
     }
 
-    private func addedDisplayItems(into menu: NSMenu) {
+    func addedDisplayItems(into menu: NSMenu) {
         func sizes(_ slot: UInt32?) -> [NSMenuItem] {
-            var choices = [("5K, 5120 × 2880", CGSize(width: 5120, height: 2880)), ("4K, 3840 × 2160", CGSize(width: 3840, height: 2160)),
+            let choices = [("5K, 5120 × 2880", CGSize(width: 5120, height: 2880)), ("4K, 3840 × 2160", CGSize(width: 3840, height: 2160)),
                            ("2560 × 1440", CGSize(width: 2560, height: 1440))]
-            if let window = NSApp.orderedWindows.lazy.compactMap({ $0 as? StreamWindow }).first(where: { w in
-                slot == nil || client.hostDisplays.contains { $0.added == slot && w.source == .window(DesktopWindow.id(display: $0.id)) }
-            }), let size = window.contentView?.bounds.size {
-                choices.append(("Size of This Window", CGSize(width: size.width * 2, height: size.height * 2)))
-            }
+            let fits = slot.map(app.windows.fittedDisplays.contains) ?? false
             return choices.map { name, size in
-                let item = action(name) { [weak self] in self?.client.addDisplay(size, slot: slot) }
-                item.state = client.addedDisplays.contains { $0.slot == slot && CGSize(width: $0.width, height: $0.height) == size } ? .on : .off
+                let item = action(name) { [weak self] in
+                    if let slot { self?.app.windows.setFits(false, slot: slot) }
+                    self?.client.addDisplay(size, slot: slot)
+                }
+                item.state = !fits && client.addedDisplays.contains { $0.slot == slot && CGSize(width: $0.width, height: $0.height) == size } ? .on : .off
                 return item
             }
         }
         for display in client.addedDisplays {
-            let remove = action("Remove") { [weak self] in self?.client.removeDisplay(display.slot) }
-            menu.addItem(submenu("Added Display \(display.slot)", sizes(display.slot) + [.separator(), remove], subtitle: "\(display.width) × \(display.height)"))
+            let slot = display.slot, fits = app.windows.fittedDisplays.contains(slot)
+            let fit = toggle("Size of Its Window", fits) { [weak self] in self?.app.windows.setFits(!fits, slot: slot) }
+            let remove = action("Remove") { [weak self] in
+                self?.app.windows.setFits(false, slot: slot)
+                self?.client.removeDisplay(slot)
+            }
+            let priority = client.hostStreamPriority ? [priorityItem("added \(slot)")] : []
+            menu.addItem(submenu("Added Display \(slot)", [fit] + sizes(slot) + [.separator()] + priority + [remove],
+                                 subtitle: "\(display.width) × \(display.height)"))
         }
         if client.addedDisplays.count < AddedDisplay.limit { menu.addItem(submenu("Add a Display", sizes(nil))) }
     }
@@ -363,6 +372,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func shareClipboardItem() -> NSMenuItem {
         let item = toggle("Share Clipboard", ClipboardSync.enabled) { ClipboardSync.enabled.toggle() }
         item.toolTip = ClipboardPolicy.hostTakes(client.hostClipboard) ? "Copies on either Mac paste on the other." : "\(client.macName)’s Sill does not share its clipboard yet."
+        item.isEnabled = ClipboardPolicy.hostTakes(client.hostClipboard)
+        return item
+    }
+
+    /// What Share Clipboard shares, and its text once by hand.
+    private func clipboardChoices() -> NSMenuItem {
+        let names: [(ClipboardSync.Part, String)] = [(.sends, "Send Copies Made Here"), (.receives, "Receive Copies from \(client.macName)"), (.images, "Include Images")]
+        let parts = names.map { part, name in
+            let item = toggle(name, part.on) { part.on.toggle() }
+            item.isEnabled = ClipboardSync.enabled
+            return item
+        }
+        let now = action("Send Text Now") { [weak self] in self?.app.clipboardSync?.sendNow() }
+        let item = submenu("Clipboard", parts + [.separator(), now])
         item.isEnabled = ClipboardPolicy.hostTakes(client.hostClipboard)
         return item
     }

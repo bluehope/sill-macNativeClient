@@ -256,6 +256,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// The added displays that take their window's size, and where the windows of those asked for go (a workspace's).
     var fittedDisplays: Set<UInt32> = []
     var placesComing: [UInt32: DisplayPlacement] = [:]
+    var fitting: DispatchWorkItem?
+    lazy var displayPanel = DisplayPanel(client: client) { (NSApp.delegate as? AppDelegate)?.status }
 
     // MARK: Windows kept across sessions
 
@@ -504,6 +506,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         router.reset()
         showing = nil
         controls.remove()
+        fittedDisplays = []
     }
 
     func letGo() { input.letGo() }
@@ -788,8 +791,11 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         input.sendViewport(after: 0.1)
     }
 
+    func windowDidEndLiveResize(_ notification: Notification) { windowDidResize(notification) }
+
     func windowDidResize(_ notification: Notification) {
         pill.place()
+        if let window = notification.object as? NSWindow { fitDisplay(window) }
         guard let window = notification.object as? StreamWindow, window.source == showing else { return }
         if case .window(let id) = window.source, DesktopWindow.display(of: id) == nil, let size = window.contentView?.bounds.size {
             sizes[id]?.ask(size, now: ProcessInfo.processInfo.systemUptime)
