@@ -150,6 +150,7 @@ final class StreamClient: ObservableObject {
         let link = SessionLink(to: plan.endpoints[failures % plan.endpoints.count], trust: plan.trust, identity: identity, queue: queue)
         self.link = link
         let meter = LinkMeter(link: link) { [weak self, weak link] stats in
+            self?.files.tick()
             DispatchQueue.main.async { guard let self, self.link === link, self.connected else { return }; self.linkStats = stats }
         }
         link.onMessage = { [weak self, weak link] header, data in
@@ -164,6 +165,7 @@ final class StreamClient: ObservableObject {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         var hello = Hello(appVersion: version, protocol: SillProtocol.current, device: "Mac", name: Host.current().localizedName)
         hello.audio = AudioCodec.devicePlays
+        hello.files = FilePolicy.deviceTakes
         if Self.startsOnVirtualDesktop { hello.desktopStart = DesktopDisplays.startGeneration }
         link.start { link in
             link.send(.hello, Wire.encode(hello))   // the first message of every session
@@ -196,7 +198,7 @@ final class StreamClient: ObservableObject {
         (windows, apps, hostDisplays, hostBadges, thumbnails) = ([], [], [], [:], [:])
         (hostSideStreams, hostRebuildDesk, active, videoSize) = (0, false, .none, .zero)
         settle(menus.reset())
-        queue.async { [displayView] in displayView.clear() }
+        queue.async { [displayView, files] in displayView.clear(); files.reset() }
     }
 
     private func lost(_ why: SessionLink.End) {
@@ -269,6 +271,8 @@ final class StreamClient: ObservableObject {
         case .clipboard:
             if data.count <= ClipboardPolicy.maxPayload, let clip = Wire.decode(Clipboard.self, from: data) { main { $0.onClipboard?(clip) } }
         case .audio: onAudio?(data)
+        case .fileChunk: files.chunk(data)
+        case .fileTransfer: if let message = FileTransfer.parse(data) { files.handle(message) }
         case .takenBack: if let back = Wire.decode(TakenBack.self, from: data) { main { $0.onTakenBack?(back.windows) } }
         case .dockMenu: if let menu = Wire.decode(DockMenu.self, from: data) { main { $0.onDockMenu?(menu) } }
         case .dragOffer: if let offer = Wire.decode(DragOffer.self, from: data) { main { $0.onDragOffer?(offer) } }
@@ -397,6 +401,27 @@ final class StreamClient: ObservableObject {
         guard hostSideStreams > 0 else { return }
         send(.sideStreams, payload: Wire.encode(SideStreamRequest(windows: windows, wholeApp: wholeApp,
             screen: screen.map { [Double($0.width), Double($0.height)] })))
+    }
+
+    // MARK: Files (FileExchange)
+
+    /// What the last transfer said, for the menu.
+    @Published private(set) var fileNote: String?
+    private lazy var files = FileExchange(emit: { [weak self] kind, payload in self?.link?.send(kind, payload) },
+                                          feedback: { [weak self] note in DispatchQueue.main.async { self?.fileNote = note } })
+    /// Only a paired Mac that shares files says so, and only one that also gives them has Get Files.
+    var hostTakesFiles: Bool { connected && (list?.files ?? 0) >= FilePolicy.takes }
+    var hostGivesFiles: Bool { connected && (list?.files ?? 0) >= FilePolicy.gives }
+
+    /// Files dropped on the picture at a fraction of it: saved there, and given to the app under that point.
+    func sendFiles(_ urls: [URL], droppedAt point: CGPoint) {
+        guard hostTakesFiles else { return }
+        queue.async { self.files.offer(urls, at: point) }
+    }
+
+    func getFiles(into folder: URL) {
+        guard hostGivesFiles else { return }
+        queue.async { self.files.request(into: folder) }
     }
 
     /// Play Sound in the menu: off, the other Mac sends none.
