@@ -182,7 +182,8 @@ extension StreamClient {
                 if case .lost = why, endpoints.count > 1 {
                     return $0.pair(name: name, Array(endpoints.dropFirst()), pin: pin, method: method, addresses: addresses, port: port, key: key)
                 }
-                $0.pairing = .failed(why == .lost ? "\(name) did not answer." : "\(name) did not accept the pairing.")
+                $0.pairing = .failed(why == .lost ? "\(name) did not answer on port \(port). If its Sill shows another port, add it to the address, as in name:7548."
+                                                  : "\(name) did not accept the pairing.")
             }
         }
         link.start { link in
