@@ -42,6 +42,11 @@ final class StreamClient: ObservableObject {
     var hostFileDrop: Bool { list?.fileDrop == true }
     var hostLiveDrag: Bool { list?.liveDrag == true }
     var hostDockMenu: Bool { list?.dockMenu == true }
+    /// The Desktop's stops on the other Mac (its displays, and the Virtual Desktop after them).
+    var hostDesktopStops: Int { list?.desktopDisplays ?? 1 }
+    /// The Virtual Desktop can be shown: the host makes it the size of the window here and follows it (kind 9).
+    var hostVirtualDesktop: Bool { list?.desktopVirtual != nil && (list?.desktopByName ?? 0) >= DesktopDisplays.byNameGeneration }
+    var showsVirtualDesktop: Bool { active == .desktop && list?.desktopVirtual != nil && list?.desktopVirtual == list?.desktopDisplay }
 
     // The picture, on the network queue
     let displayView = HEVCDisplayView()
@@ -129,7 +134,8 @@ final class StreamClient: ObservableObject {
             DispatchQueue.main.async { guard let self, self.link === link else { return }; self.lost(why) }
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let hello = Hello(appVersion: version, protocol: SillProtocol.current, device: "Mac", name: Host.current().localizedName)
+        var hello = Hello(appVersion: version, protocol: SillProtocol.current, device: "Mac", name: Host.current().localizedName)
+        if Self.startsOnVirtualDesktop { hello.desktopStart = DesktopDisplays.startGeneration }
         link.start { link in
             link.send(.hello, Wire.encode(hello))   // the first message of every session
             meter.start()
@@ -302,6 +308,14 @@ final class StreamClient: ObservableObject {
         return true
     }
 
+    /// A session starts on the Virtual Desktop, on a host that has it turned on. Anywhere else, on the Mac's main display.
+    static var startsOnVirtualDesktop: Bool {
+        get { UserDefaults.standard.object(forKey: "SillClient.startOnVirtualDesktop") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "SillClient.startOnVirtualDesktop") }
+    }
+
+    func showVirtualDesktop() { if hostVirtualDesktop { send(.nextDisplay, payload: DesktopDisplays.virtualDesktopAsk) } }
+    func showNextDisplay() { if hostDesktopStops > 1 { send(.nextDisplay, payload: Data()) } }
     func select(_ source: StreamSource) { send(.selectSource, payload: Wire.encode(source)) }
     func launch(bundleID: String) { send(.launchApp, payload: Wire.encode(LaunchApp(bundleID: bundleID))) }
     func pickDisplay(_ id: UInt32) { send(.pickDisplay, payload: Wire.encode(PickDisplay(display: id))) }

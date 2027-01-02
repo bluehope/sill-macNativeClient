@@ -7343,10 +7343,10 @@ package final class StreamCoordinator {
         // This device follows its device in place (the probes' way), inside a backing that holds every iPhone's and iPad's
         // space both ways (VirtualDesktopSize.backing); a size the person chose is made as every display Sill makes.
         let follows = VirtualDesktopSize.choice(config.virtualDesktopSize) == .device
-        let backing = VirtualDesktopSize.backing(made: asked, follows: follows)
+        let screen = follows ? vp.flatMap(Self.screen) : nil
+        let backing = VirtualDesktopSize.backing(made: asked, follows: follows, screen: screen)
         let space = follows ? vp.map(Self.space) : nil
         // An iPhone's: made pixel for pixel, and the size that works if macOS does not keep that (Noah, 2026-11-24).
-        let screen = follows ? vp.flatMap(Self.screen) : nil
         let works = follows ? vp.flatMap(worksSize) : nil
         let pixels = VirtualDesktopSize.pixelWords(asked, space: space, screen: screen)
         // HDR from its first settings, or never in its life (HDRPolicy).

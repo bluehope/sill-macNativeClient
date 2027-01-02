@@ -12,6 +12,11 @@ the picked one, where it is on the Mac, at 15 pictures a second and the stream's
 brings it forward and makes it the main stream. None is captured or sent while the Mac is locked. Unlike in #66, no window
 moves to a display of Sill's own, and a window behind takes no scroll yet.
 
+**The Desktop at the size of its window.** Main's Virtual Desktop already makes a display for the device that shows it, at
+Retina, and follows that device's size. The client starts on it where the host has it turned on, and its menu has the switch,
+the Virtual Desktop and the Mac's next display. The host changed in one place: the display's backing now holds the device's own
+screen, so a window can grow to 5120 × 2880 in place. Before, it stopped at 4096 pixels and waited to be made again.
+
 **Off until the host has it again:** Dock menus, live drags, files dropped on a window, badges, the sound, and choosing a
 display by its ID. The client asks for each only when a host says it takes it.
 

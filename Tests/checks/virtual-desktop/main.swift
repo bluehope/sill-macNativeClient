@@ -670,6 +670,10 @@ check(VDS.backing(made: mini, follows: true) == bk(4096, 4096), "an iPad mini's:
 check(VDS.backing(made: size(1376, 1032), follows: true) == bk(4096, 4096), "an iPad Pro 13-inch's: the cap's square")
 check(VDS.backing(made: size(2600, 800), follows: true) == bk(5200, 4096),
       "a display made past the cap: its own pixels that way, the cap the other (\(VDS.backing(made: size(2600, 800), follows: true)))")
+check(VDS.backing(made: size(1280, 800), follows: true, screen: VDS.Screen(pixelWidth: 2880, pixelHeight: 5120, scale: 2, phone: false)) == bk(5120, 4096),
+      "a Mac's 5K screen: a window there grows up to it")
+check(VDS.backing(made: size(1376, 1032), follows: true, screen: VDS.Screen(pixelWidth: 2064, pixelHeight: 2752, scale: 2, phone: false)) == bk(4096, 4096), "an iPad's own screen changes nothing")
+check(VDS.backing(made: size(1920, 1080), follows: false, screen: VDS.Screen(pixelWidth: 2880, pixelHeight: 5120, scale: 2, phone: false)) == bk(3840, 2160), "nor any screen a chosen size")
 check(VDS.backing(made: size(1920, 1080), follows: false) == bk(3840, 2160), "a chosen size never follows: its own pixels, as every display Sill made")
 check(VDS.backing(made: VDS.Size(widthPt: 1920, heightPt: 1080, scale: 1), follows: false) == bk(1920, 1080), "at 1x: its points")
 check(VDS.fits(miniUp, bk(3072, 3072)) && VDS.fits(size(1536, 800), bk(3072, 3072)) && !VDS.fits(size(1537, 800), bk(3072, 3072))

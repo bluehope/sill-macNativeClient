@@ -82,6 +82,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             desktop.image = NSImage(systemSymbolName: "menubar.dock.rectangle", accessibilityDescription: nil)
             mark(desktop, source: .desktop, open: open)
             menu.addItem(desktop)
+            if client.hostVirtualDesktop {
+                let item = toggle("Virtual Desktop, Fits This Window", client.showsVirtualDesktop) { [weak self] in
+                    self?.app.windows.open(.desktop)
+                    self?.client.showVirtualDesktop()
+                }
+                item.toolTip = "A display \(client.macName) makes for this Mac, at Retina and the size of the window here."
+                menu.addItem(item)
+            }
+            if client.hostDesktopStops > 1 {
+                menu.addItem(action("Show Next Display") { [weak self] in
+                    self?.app.windows.open(.desktop)
+                    self?.client.showNextDisplay()
+                })
+            }
         } else {
             // Each of the other Mac's displays, a Desktop window of its own.
             for d in client.hostDisplays {
@@ -175,6 +189,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(toggle("Prioritize Encoding Speed", s.prioritizeSpeed) { [weak self] in
             self?.client.changeSettings(HostSettingsChange(prioritizeSpeed: !s.prioritizeSpeed))
         })
+        if let virtual = s.virtualDesktop {
+            menu.addItem(toggle("Virtual Desktop", virtual) { [weak self] in
+                self?.client.changeSettings(HostSettingsChange(virtualDesktop: !virtual))
+            })
+            menu.addItem(toggle("Start on the Virtual Desktop", StreamClient.startsOnVirtualDesktop) { StreamClient.startsOnVirtualDesktop.toggle() })
+        }
         // No Virtual Display item: the iPad's staging of the one streamed window. This viewer's windows
         // always live on Sill's desk, a display of their own each, whatever that setting says.
         if let direct = s.directWireless {
