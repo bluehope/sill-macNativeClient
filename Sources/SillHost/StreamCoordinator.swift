@@ -5638,7 +5638,7 @@ package final class StreamCoordinator {
         outOfReach = nil
         active = source
         streamDisplayScale = displayScale
-        if watchWindowSize, !virtualDisplay, asItIs == nil, !placeholderStreams,
+        if !virtualDisplay, asItIs == nil, !placeholderStreams,
            filter != nil, case .window(let id) = source {
             followWindowSize(id)
         }
@@ -10000,11 +10000,10 @@ package final class StreamCoordinator {
     /// (EncoderLimit): what a window's new size is compared with, so a held one never restarts at every poll.
     private var encoderAsked = (width: 0, height: 0)
 
-    private let watchWindowSize = ProcessInfo.processInfo.environment["SILL_WATCH_WINDOW_SIZE"] == "1"
     private var windowSizeTask: Task<Void, Never>?
 
-    /// The catalog may lag a drag by a full poll. Read only the selected window.
-    /// Never change a running SCStream configuration in place on macOS 27.
+    /// The catalog may lag a drag by a full poll. Read only the selected window, and only while a Mac client shows this Mac's
+    /// windows as its own: its window takes the new size. Never change a running SCStream configuration in place on macOS 27.
     private func followWindowSize(_ id: CGWindowID) {
         windowSizeTask?.cancel()
         let running = CGSize(width: encoderAsked.width, height: encoderAsked.height)
@@ -10014,7 +10013,7 @@ package final class StreamCoordinator {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
                 guard let self, !Task.isCancelled, !self.shuttingDown,
                       self.active == .window(id) else { return }
-                guard !self.switching, self.lockAllowed.windows, !self.connections.isEmpty,
+                guard self.sideStreams.wanted, !self.switching, self.lockAllowed.windows,
                       self.catalog.fullScreen[id] == nil, !self.catalog.away.contains(id),
                       self.catalog.window(id: id) != nil, let rect = Self.liveBounds(of: id),
                       rect.width > 0, rect.height > 0 else {
@@ -10027,6 +10026,7 @@ package final class StreamCoordinator {
                 if size.changed(next, from: running) {
                     // select stops the watcher. Do not cancel the task running the switch.
                     self.windowSizeTask = nil
+                    await self.catalog.refreshWindows()      // the list says the new size first
                     await self.select(.window(id))
                     return
                 }
