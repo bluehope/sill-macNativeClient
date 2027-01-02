@@ -12,6 +12,8 @@ let package = Package(
         // The CLI keeps the product name SillHost, so `swift run -c release SillHost …` and
         // .build/release/SillHost are what they always were.
         .executable(name: "SillHost", targets: ["SillHostCLI"]),
+        // A Host to try beside Sill.app, with a port, a name and keychain items of its own (Scripts/make-trial-host.sh).
+        .executable(name: "SillTrialHost", targets: ["SillTrialHost"]),
         // Sill.app's executable. Scripts/make-app.sh wraps it into the bundle and signs it.
         .executable(name: "SillMenuBar", targets: ["SillMenuBar"]),
         // The Mac client: view and control another Mac's Sill host. Scripts/make-client-app.sh wraps it.
@@ -35,6 +37,7 @@ let package = Package(
         .target(name: "SillHostCore", dependencies: ["StreamProtocol", "SillAudio", "CameraFeed"], path: "Sources/SillHost"),
         // The command-line host: flags, the run loop, the Terminal permission hint.
         .executableTarget(name: "SillHostCLI", dependencies: ["SillHostCore", "StreamProtocol"]),
+        .executableTarget(name: "SillTrialHost", dependencies: ["SillHostCore", "StreamProtocol"]),
         // The Mac client (docs/mac-client-plan.md). Its Shared folder holds symlinks to the iOS
         // app's session code (StreamClient and its policies), compiled here unchanged, as
         // VirtualDisplayProbe links the host's VirtualDisplay.swift; Sources/MacClient has the
