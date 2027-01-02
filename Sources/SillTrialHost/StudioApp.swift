@@ -17,7 +17,10 @@ import SwiftUI
         popover.delegate = self
         popover.contentViewController = NSHostingController(rootView: Dashboard(model: model))
         popover.contentSize = NSSize(width: 364, height: 580)
-        model.updated = { [weak self] in self?.refresh() }
+        model.updated = { [weak self] in
+            self?.refresh()
+            self?.printPairingCode()
+        }
         refresh()
         let events = NSWorkspace.shared.notificationCenter
         for event in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification] {
@@ -27,6 +30,19 @@ import SwiftUI
             name: Notification.Name("com.apple.screenIsLocked"), object: nil)
         if CommandLine.arguments.contains("--start-host") { model.start() }
         if !CommandLine.arguments.contains("--standby") { show() }
+    }
+
+    /// `--print-pairing-code`: this launch opens one pairing and prints its code, for a Mac with no screen to read it on. Only
+    /// who starts the app gets its output (`open --stdout`), and the code is written nowhere else.
+    private lazy var printsCode = CommandLine.arguments.contains("--print-pairing-code")
+    private var askedForCode = false
+    private func printPairingCode() {
+        guard printsCode, model.state.ready else { return }
+        if !askedForCode { askedForCode = true; model.send(.pair) }
+        guard !model.state.pin.isEmpty else { return }
+        printsCode = false
+        print(model.state.pin)
+        fflush(stdout)
     }
 
     private func refresh() {
