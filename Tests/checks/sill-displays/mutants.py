@@ -206,7 +206,7 @@ MUTANTS = [
      "private static func space(_ v: Viewport) -> CGSize { CGSize(width: v.room?.width ?? v.width, height: v.room?.height ?? v.height) }"),
     (COORD, "W37 the make sized by the room", "        VirtualDesktopSize.device(space: Self.space(v), screen: Self.screen(v), refused: phoneRefused)",
      "        VirtualDesktopSize.device(space: v.room.map { CGSize(width: $0.width, height: $0.height) } ?? Self.space(v), screen: Self.screen(v), refused: phoneRefused)"),
-    (COORD, "W38 made with its own pixels alone", "let backing = VirtualDesktopSize.backing(made: asked, follows: follows, screen: screen)",
+    (COORD, "W38 made with its own pixels alone", "let backing = followBacking(asked, viewport: vp)",
      "let backing = VirtualDesktopSize.backing(made: asked, follows: false)"),
     (COORD, "W39 followed while it does not show", "guard VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, virtualDesktopShown,",
      "guard VirtualDesktopSize.choice(config.virtualDesktopSize) == .device,"),

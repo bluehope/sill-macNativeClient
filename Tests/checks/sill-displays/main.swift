@@ -241,7 +241,9 @@ check(coordinator.contains("if desktopLife.role == .headless, displayGuard?.hold
 check(coordinator.contains("made = try displays.make(.desktop, widthPt: asked.widthPt, heightPt: asked.heightPt, scale: asked.scale, refreshHz: Double(hz),"),
       "the Virtual Desktop is made by SillDisplays, as the Desktop's display")
 check(coordinator.contains("refreshHz: Double(hz),\n                                     backing: (backing.wide, backing.high), hdr: hdr)")
-      && coordinator.contains("let backing = VirtualDesktopSize.backing(made: asked, follows: follows, screen: screen)"),
+      && coordinator.contains("let backing = followBacking(asked, viewport: vp)")
+      && coordinator.contains("var room = VirtualDesktopSize.backing(made: size, follows: VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, screen: vp.flatMap(Self.screen))")
+      && coordinator.contains("if vp?.color != nil { (room.wide, room.high) = (max(room.wide, 5120), max(room.high, 2880)) }"),
       "the Virtual Desktop is made with the backing its follow in place needs (VirtualDesktopSize.backing)")
 // Rule A (Noah, 2026-11-24): its size is the space the device's picture has, the viewport's panel, as the stage fits a
 // window to it; never the room (Full Screen's whether the controls show or not), which only tells a turn from a tap.
