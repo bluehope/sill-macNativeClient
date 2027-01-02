@@ -33,6 +33,8 @@ import StreamProtocol
         config.sendAudio = true
         config.shareFiles = true
         config.shortcutsByDevices = false
+        let settings = TrialSettings(config)
+        config = settings.now
         guard let store = try? FileIdentityStore(directory: Trial.identityFolder) else {
             channel.send(Snapshot(message: "Host 초기화 실패", warning: "페어링 정보를 저장할 폴더를 열 수 없습니다."))
             return
@@ -51,6 +53,7 @@ import StreamProtocol
             host = c
             c.keepRunningOnListenerFailure()
             c.setMacName(Trial.macName)
+            c.onDeviceSettingsChange = { change, _ in settings.take(change) }
             DeviceKeyGuard.start()
             // A device's Get Files: Sill.app's own panel, in the picture it is shown (FilePanels, linked from Sill.app's sources).
             c.onFilesPick = { [filePanels, weak c] id, name, transfer, view in
