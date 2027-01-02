@@ -404,6 +404,8 @@ final class StreamClient: ObservableObject {
 
     func showVirtualDesktop() { if hostVirtualDesktop { send(.nextDisplay, payload: DesktopDisplays.virtualDesktopAsk) } }
     func showNextDisplay() { if hostDesktopStops > 1 { send(.nextDisplay, payload: Data()) } }
+    /// The captures start again on the other Mac, for a picture that came out black or wrong (kind 42).
+    func refreshPicture() { if hostRebuildDesk, connected { send(.rebuildDesk, payload: Data()) } }
     func select(_ source: StreamSource) { send(.selectSource, payload: Wire.encode(source)) }
     func launch(bundleID: String) { send(.launchApp, payload: Wire.encode(LaunchApp(bundleID: bundleID))) }
     func pickDisplay(_ id: UInt32) { send(.pickDisplay, payload: Wire.encode(PickDisplay(display: id))) }

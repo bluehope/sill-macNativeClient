@@ -366,6 +366,17 @@ package final class StreamCoordinator {
         await select(active)
     }
 
+    /// A Mac client's Refresh Picture (kind 42): what streams starts again, and the pictures beside it get a keyframe. Once a
+    /// second at most. Its displays and every other device stay.
+    private func refreshPicture() async {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard active != .none, !switching, !shuttingDown, !virtualDesktopChanging, !placeholderStreams, now - refreshedAt >= 1 else { return }
+        refreshedAt = now
+        sideStreams.refresh()
+        await select(active)
+    }
+    private var refreshedAt: TimeInterval = 0
+
     /// The windows streamed beside the one picked, for a device that asks (kind 29).
     private lazy var sideStreams: SideStreams = SideStreams(server: server, now: { [unowned self] in
         var main: UInt32?
@@ -3210,6 +3221,8 @@ package final class StreamCoordinator {
         case .pickDisplay:
             guard let pick = Wire.decode(PickDisplay.self, from: message.payload) else { LostInputs.count(.undecodable, from: sender); return }
             if !reading.locked { await pickDisplay(pick.display, from: connection) }
+        case .rebuildDesk:
+            if !reading.locked { await refreshPicture() }
         case .addedDisplays:
             guard let list = Wire.decode([AddedDisplay].self, from: message.payload) else { LostInputs.count(.undecodable, from: sender); return }
             if !synthetic, appKitLoop, !reading.locked { addedDisplays.request(list, from: sender) }
@@ -10452,6 +10465,8 @@ package final class StreamCoordinator {
         list.sideStreams = SideStreams.maxWindows
         // And in the color a device asks for (wantedColor).
         list.videoColors = VideoColor.generation
+        // And starts its captures again on a device's word (refreshPicture).
+        list.rebuildDesk = true
         // Each of the Desktop's stops, for a device that shows each in a window, and whether it may add some.
         list.displays = listedDisplays
         list.desktopDisplayID = listedDisplay(catalog.desktopDisplayID)

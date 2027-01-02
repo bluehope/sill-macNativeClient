@@ -197,6 +197,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     // MARK: Settings (kind 17, as the other Mac's own menu has them)
 
     func settingsItems(into menu: NSMenu) {
+        if client.hostRebuildDesk {
+            let item = action("Refresh Picture") { [weak self] in self?.client.refreshPicture() }
+            item.toolTip = "\(client.macName) starts its captures again, for a picture that came out black or wrong."
+            menu.addItem(item)
+        }
         guard let s = client.hostSettings else {
             menu.addItem(note(client.hostVersion == nil && client.connectedAt.map({ Date().timeIntervalSince($0) > 2 }) == true
                               ? "Update Sill on \(client.macName) to change its settings here" : "Reading \(client.macName)’s settings…"))
