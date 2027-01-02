@@ -6,6 +6,7 @@
 WT=$1; OUT=$2; T=$(mktemp -d)
 sed '/^import StreamProtocol$/d' "${3:-$WT/Sources/SillHost/SillDisplayRole.swift}" > "$T/SillDisplayRole.swift"
 cp "$WT/Sources/StreamProtocol/DesktopDisplays.swift" "$T/DesktopDisplays.swift"
+cp "$WT/Sources/StreamProtocol/AddedDisplay.swift" "$T/AddedDisplay.swift"
 cp "$WT/Sources/SillHost/DisplayMakeGuard.swift" "$T/DisplayMakeGuard.swift"
 cp "$(dirname "$0")/main.swift" "$T/main.swift"
 swiftc -O "$T"/*.swift -o "$OUT" 2>&1 | grep -E "error|warning"

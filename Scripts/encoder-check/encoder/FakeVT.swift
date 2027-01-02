@@ -284,6 +284,7 @@ let kVTCompressionPropertyKey_BaseLayerFrameRateFraction = "BaseLayerFrameRateFr
 let kVTCompressionPropertyKey_BaseLayerFrameRate = "BaseLayerFrameRate" as CFString
 let kVTCompressionPropertyKey_ProfileLevel = "ProfileLevel" as CFString
 let kVTProfileLevel_HEVC_Main_AutoLevel = "HEVC_Main_AutoLevel" as CFString
+let kVTProfileLevel_HEVC_Main42210_AutoLevel = "HEVC_Main42210_AutoLevel" as CFString
 let kVTCompressionPropertyKey_AllowFrameReordering = "AllowFrameReordering" as CFString
 let kVTCompressionPropertyKey_MaxKeyFrameInterval = "MaxKeyFrameInterval" as CFString
 let kVTCompressionPropertyKey_ExpectedFrameRate = "ExpectedFrameRate" as CFString
@@ -296,7 +297,7 @@ let kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder = "Requi
 
 // MARK: - StreamProtocol's and SillHostCore's names
 
-struct ParameterSets { let nalUnitHeaderLength: Int; let sets: [Data] }
+public struct ParameterSets { let nalUnitHeaderLength: Int; let sets: [Data] }
 
 /// SillHostCore's counters, as HEVCEncoder.swift and EncoderProbe.swift use them.
 final class Stats {
