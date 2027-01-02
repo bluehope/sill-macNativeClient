@@ -29,11 +29,6 @@ extension ClipboardPolicy {
     public static let pastePrivacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard")!
 }
 
-extension ClipboardPolicy.Copy {
-    public static let viewerAccessButton = "Allow Clipboard Access…"
-    public static let viewerAccessHint = "Set this app to Allow under Paste from Other Apps in Privacy & Security. Copies from the other Mac still arrive."
-}
-
 extension Clipboard {
     /// Image bytes before base64, leaving space for text and JSON under the shared 1 MiB cap.
     public static let maxImageFromDevice = 600_000
