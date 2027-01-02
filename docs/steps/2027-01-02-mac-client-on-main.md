@@ -17,6 +17,9 @@ Retina, and follows that device's size. The client starts on it where the host h
 the Virtual Desktop and the Mac's next display. The host changed in one place: the display's backing now holds the device's own
 screen, so a window can grow to 5120 × 2880 in place. Before, it stopped at 4096 pixels and waited to be made again.
 
+**A Mac with no screen** has the display Sill makes for it as its only one, and that follows the window too, in place, while the
+Virtual Desktop is switched on. It is the Desktop's one window in the client.
+
 **A session starts with that desktop,** in a window of its own, unless it brings back windows of the last one. Controls lie over
 its top centre (`ControlBar`): windows, displays, Match Size, the picture's settings, the input source, the clipboard, the sound.
 They take no room from the picture, and their pin hides them until the pointer is at the top centre.
@@ -74,5 +77,7 @@ SILL_CLIENT_ID=org.example.sill-trial SILL_CLIENT_NAME="Sill Trial" Scripts/make
 ```
 
 Checks: `SILL_VIEWER_TEST_HOST="$PWD/.build/debug/SillHost" swift test --filter MacClientTests` after
-`swift build --product SillHost`. Not yet tried between two Macs. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
+`swift build --product SillHost`. Run between two Macs on 2027-01-02: pairing and a reconnect, one
+window for the Desktop, its display following the window at Retina up to 3942 × 2198 pixels, and short text over the clipboard both ways.
+Not yet tried there: several windows, added displays, the input source, a lost connection, the lock screen, sound, and the trackpad. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
 captures two small windows of its own, so it needs Screen Recording.
