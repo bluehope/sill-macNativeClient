@@ -27,9 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         client.$connected.removeDuplicates().sink { [weak self] connected in
             DispatchQueue.main.async { self?.connectedChanged(connected) }
         }.store(in: &subscriptions)
+        client.$reconnecting.removeDuplicates().dropFirst().sink { [weak self] reconnecting in
+            // Given up, or left: as a session's end. A session that came back is `connected`'s.
+            DispatchQueue.main.async { if let self, !reconnecting, !self.client.connected { self.connectedChanged(false) } }
+        }.store(in: &subscriptions)
         client.startBrowsing()
-        #if DEBUG
-        #endif
         if let last = UserDefaults.standard.string(forKey: Self.lastMacKey), !client.connected, client.reconnectAtLaunch(last) {
             // Back to the Mac it was connected to when it quit, without a window in the way (it may be
             // a launch at login); the connect window only if that has not worked after a while.
@@ -73,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if connected {
             if let mac = client.session?.macID { UserDefaults.standard.set(mac, forKey: Self.lastMacKey) }
             connectWindow?.orderOut(nil)
+            windows.resume()
             // The session starts empty: the windows open last time with this Mac come back
             // (StreamWindows), and with none the status item's menu opens so one can be picked. From
             // a run-loop timer, never a main-queue block (the modal-loop rule): the menu's tracking
@@ -113,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             #endif
+        } else if client.reconnecting {
+            audio.stop()
+            windows.hold()
         } else {
             audio.stop()
             windows.closeAll()

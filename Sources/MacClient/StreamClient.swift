@@ -39,6 +39,8 @@ final class StreamClient: ObservableObject {
     @Published private(set) var desktopDisplay: UInt32?
     var hostMiddleButton: Bool { list?.middleButton == true }
     var hostSideButtons: Bool { list?.sideButtons == true }
+    /// Its list has no windows then, and they are there again after the unlock.
+    var hostLocked: Bool { list?.locked == true }
     var hostInputSource: Bool { InputSource.macTakes(list?.inputSource) }
     var hostFileDrop: Bool { list?.fileDrop == true }
     var hostLiveDrag: Bool { list?.liveDrag == true }
@@ -88,6 +90,9 @@ final class StreamClient: ObservableObject {
     private(set) var link: SessionLink?
     private var plan: DialPlan?
     private var retry: DispatchWorkItem?
+    /// The session's connection went, and this Mac is trying to get it back: its windows stay.
+    @Published private(set) var reconnecting = false
+    private let paths = NWPathMonitor()
     private var failures = 0
     private(set) var lastViewport: Viewport?
     private var lastInputAt = 0.0
@@ -95,7 +100,23 @@ final class StreamClient: ObservableObject {
     private var menuCompletions: [Int: (MacMenuState.Content) -> Void] = [:]
     private var settingsToken = 1
 
-    init() { displayView.onVideoSize = { [weak self] in self?.videoSize = $0 } }
+    init() {
+        displayView.onVideoSize = { [weak self] in self?.videoSize = $0 }
+        paths.pathUpdateHandler = { [weak self] path in if path.status == .satisfied { self?.networkChanged() } }
+        paths.start(queue: .main)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.networkChanged()
+        }
+    }
+
+    /// Another network, or this Mac woke up: a session is checked, and one being tried again is tried now.
+    private func networkChanged() {
+        if let link { return link.checkNow() }
+        guard plan != nil else { return }
+        retry?.cancel()
+        failures = 0
+        dial()
+    }
 
     // MARK: The session
 
@@ -109,6 +130,7 @@ final class StreamClient: ObservableObject {
 
     func connect(_ plan: DialPlan) {
         disconnectLink()
+        reconnecting = false
         self.plan = plan
         failures = 0
         session = Session(macID: plan.macID)
@@ -146,6 +168,7 @@ final class StreamClient: ObservableObject {
     func disconnect() {
         plan = nil
         disconnectLink()
+        reconnecting = false
         status = "Looking for Macs on this network"
     }
 
@@ -172,6 +195,7 @@ final class StreamClient: ObservableObject {
 
     private func lost(_ why: SessionLink.End) {
         let name = plan?.name ?? "The Mac"
+        if connected, why == .lost { reconnecting = true }
         link = nil
         clearSession()
         switch why {
@@ -182,7 +206,7 @@ final class StreamClient: ObservableObject {
         // Every address once at once, then again after 1, 2, 4 and at most 8 seconds: a Mac that woke up, or another network.
         failures += 1
         let rounds = failures / max(1, plan?.endpoints.count ?? 1)
-        guard plan != nil, rounds <= 30 else { return ended("\(name) cannot be reached.") }
+        guard plan != nil, reconnecting || rounds <= 30 else { return ended("\(name) cannot be reached.") }
         status = "Reconnecting to \(name)…"
         let wait = failures % max(1, plan?.endpoints.count ?? 1) != 0 ? 0 : min(8, pow(2, Double(rounds - 1)))
         let work = DispatchWorkItem { [weak self] in self?.dial() }
@@ -193,6 +217,7 @@ final class StreamClient: ObservableObject {
     private func ended(_ why: String) {
         plan = nil
         disconnectLink()
+        reconnecting = false
         status = why
     }
 
@@ -260,6 +285,7 @@ final class StreamClient: ObservableObject {
         if active != list.active { active = list.active }
         guard first else { return }
         failures = 0
+        defer { reconnecting = false }
         connected = true   // over TLS the first list is what says the Mac took this key
         connectedAt = Date()
         status = "Connected to \(list.macName)"
@@ -440,6 +466,7 @@ private final class LinkMeter {
     }
 
     private func tick() {
+        link?.endIfSilent()
         func median(_ values: [Double]) -> Int? { values.isEmpty ? nil : Int(values.sorted()[values.count / 2]) }
         func worst(_ values: [Double]) -> Int { values.max().map { Int($0) } ?? -1 }
         let stats = StreamClient.LinkStats(fps: frames, ageMs: median(ages), rttMs: median(trips))

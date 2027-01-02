@@ -61,6 +61,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(action("Disconnect") { [weak self] in self?.app.disconnect() })
         } else {
             menu.addItem(header(client.status))
+            if client.reconnecting { menu.addItem(action("Stop Reconnecting") { [weak self] in self?.app.disconnect() }) }
             for mac in client.macs {
                 menu.addItem(action(mac.name + (mac.word.map { " — \($0)" } ?? "")) { [weak self] in
                     self?.client.connect(to: mac)

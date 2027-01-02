@@ -411,6 +411,22 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     func letGo() { input.letGo() }
 
+    /// The connection went and is being tried again: every window stays, its last picture dimmed.
+    func hold() {
+        requested = nil
+        input.letGo()
+        input.dropHeld()
+        for window in open.values { window.side.alphaValue = 0.5 }
+    }
+
+    /// The connection is back: the front window's stream, then the others'.
+    func resume() {
+        for window in open.values { window.side.alphaValue = 1 }
+        let front = NSApp.orderedWindows.lazy.compactMap { $0 as? StreamWindow }.first { self.open[$0.source] != nil && !$0.isMiniaturized }
+        if let source = front?.source { pick(source) }
+        requestSideStreams()
+    }
+
     // MARK: Following the host
 
     /// The host streams `active`: a source this Mac chose, or one the host picked (an app opened
@@ -447,6 +463,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// A window the host no longer lists has closed there (a moment's absence is the host's to wait
     /// out: it lists a window again within a poll): its window here closes too.
     private func windowsChanged(_ list: [WindowInfo]) {
+        guard client.connected, !client.hostLocked else { return }   // no list of its windows: they stay as they are
         let ids = Set(list.map(\.id))
         // New windows of an app open here open by themselves: in front when the app is the one in use.
         if let seen = known, client.connected {

@@ -20,6 +20,9 @@ final class SessionLink {
     private let connection: NWConnection
     private let trust: Trust
     private var ended = false
+    /// When anything last came from the host. It answers a ping every second, so a silence is a network that went away.
+    private var heardAt = ProcessInfo.processInfo.systemUptime
+    static let silence = 6.0
     /// Set by TLS when the key that answered is not the one pinned: such a dial is never tried again by itself.
     private var metOtherKey = false
     private(set) var inputsSent = 0
@@ -53,6 +56,7 @@ final class SessionLink {
             guard let self, !self.ended else { return }
             switch state {
             case .ready:
+                self.heardAt = ProcessInfo.processInfo.systemUptime
                 ready(self)
                 self.readHeader()
             case .waiting where self.metOtherKey, .failed where self.metOtherKey: self.end(.otherKey)
@@ -65,6 +69,24 @@ final class SessionLink {
         queue.asyncAfter(deadline: .now() + .seconds(RemoteTLS.dialTimeout)) { [weak self] in
             guard let self, self.connection.state != .ready else { return }
             self.end(.lost)
+        }
+    }
+
+    /// Ends a link that has been silent for `seconds`. On `queue`.
+    func endIfSilent(for seconds: Double = SessionLink.silence) {
+        if connection.state == .ready, ProcessInfo.processInfo.systemUptime - heardAt > seconds { end(.lost) }
+    }
+
+    /// This Mac woke up or changed networks: the link has two seconds to answer, or it ends.
+    func checkNow() {
+        queue.async { [weak self] in
+            guard let self, self.connection.state == .ready else { return }   // a dial has its own time limit
+            let asked = ProcessInfo.processInfo.systemUptime
+            self.send(.ping, Data(count: 8))
+            self.queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.heardAt < asked else { return }
+                self.end(.lost)
+            }
         }
     }
 
@@ -118,12 +140,20 @@ final class SessionLink {
             guard let self, !self.ended else { return }
             guard let data, let header = StreamMessage.parseHeader(data),
                   header.payloadLength <= StreamMessage.maxHostPayload(for: header.kind) else { return self.end(.lost) }
-            guard header.payloadLength > 0 else { return self.took(header, Data()) }
-            self.connection.receive(minimumIncompleteLength: header.payloadLength, maximumLength: header.payloadLength) { [weak self] data, _, _, _ in
-                guard let self, !self.ended else { return }
-                guard let data, data.count == header.payloadLength else { return self.end(.lost) }
-                self.took(header, data)
-            }
+            self.heardAt = ProcessInfo.processInfo.systemUptime
+            self.readPayload(header, Data())
+        }
+    }
+
+    /// The payload, piece by piece: a big picture on a slow link is heard all along.
+    private func readPayload(_ header: StreamHeader, _ sofar: Data) {
+        let missing = header.payloadLength - sofar.count
+        guard missing > 0 else { return took(header, sofar) }
+        connection.receive(minimumIncompleteLength: min(missing, 256 * 1024), maximumLength: missing) { [weak self] data, _, _, _ in
+            guard let self, !self.ended else { return }
+            guard let data, !data.isEmpty else { return self.end(.lost) }
+            self.heardAt = ProcessInfo.processInfo.systemUptime
+            self.readPayload(header, sofar.isEmpty ? data : sofar + data)
         }
     }
 
