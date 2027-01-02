@@ -425,6 +425,23 @@ final class HostTests: XCTestCase {
         XCTAssertFalse(client.connected)
     }
 
+    /// Sill quit in an orderly way, which says goodbye, and started again: as a connection that was lost.
+    func testAHostThatStartsAgainIsFoundAgain() throws {
+        let host = try start(["--pairing", "--remote", "--virtual-display"])
+        let (port, digits) = try code(of: host)
+        let client = StreamClient()
+        defer { client.disconnect() }
+        client.pairTyped(code: digits, address: "127.0.0.1:\(port)")
+        wait("connected") { client.connected }
+        host.stop()
+        wait("the goodbye") { !client.connected }
+        XCTAssertTrue(client.reconnecting, client.status)
+        let again = try start(["--pairing", "--remote=\(port)", "--virtual-display"])
+        wait("connected again by itself", 25) { client.connected }
+        XCTAssertFalse(client.reconnecting)
+        XCTAssertTrue(again.output.contains("connected"))
+    }
+
     func testAMistypedCodeStaysHere() {
         let client = StreamClient()
         client.pairTyped(code: "123", address: "127.0.0.1:1")

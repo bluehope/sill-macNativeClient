@@ -105,6 +105,8 @@ final class StreamClient: ObservableObject {
     @Published private(set) var reconnecting = false
     private let paths = NWPathMonitor()
     private var failures = 0
+    /// Sill quit on the other Mac: looked for again for about four minutes, and no longer, as it may be meant to stay so.
+    private var quitThere = false
     private(set) var lastViewport: Viewport?
     private var lastInputAt = 0.0
     private var menuToken = 1, menuKey = 1
@@ -143,6 +145,7 @@ final class StreamClient: ObservableObject {
         add([])   // the last Mac's
         disconnectLink()
         reconnecting = false
+        quitThere = false
         self.plan = plan
         failures = 0
         session = Session(macID: plan.macID)
@@ -226,7 +229,7 @@ final class StreamClient: ObservableObject {
         // Every address once at once, then again after 1, 2, 4 and at most 8 seconds: a Mac that woke up, or another network.
         failures += 1
         let rounds = failures / max(1, plan?.endpoints.count ?? 1)
-        guard plan != nil, reconnecting || rounds <= 30 else { return ended("\(name) cannot be reached.") }
+        guard plan != nil, (reconnecting && !quitThere) || rounds <= 30 else { return ended("\(name) cannot be reached.") }
         status = "Reconnecting to \(name)…"
         let wait = failures % max(1, plan?.endpoints.count ?? 1) != 0 ? 0 : min(8, pow(2, Double(rounds - 1)))
         let work = DispatchWorkItem { [weak self] in self?.dial() }
@@ -236,6 +239,7 @@ final class StreamClient: ObservableObject {
 
     private func ended(_ why: String) {
         plan = nil
+        quitThere = false
         disconnectLink()
         reconnecting = false
         status = why
@@ -289,7 +293,9 @@ final class StreamClient: ObservableObject {
         case .dragOffer: if let offer = Wire.decode(DragOffer.self, from: data) { main { $0.onDragOffer?(offer) } }
         case .goodbye:
             let goodbye = Wire.decode(Goodbye.self, from: data)
-            if goodbye?.reconnect != true {
+            if goodbye?.reason == Goodbye.quit {
+                main { ($0.reconnecting, $0.quitThere) = (true, true) }     // perhaps only to start again
+            } else if goodbye?.reconnect != true {
                 main { $0.ended(goodbye?.reason == Goodbye.update ? "\($0.macName) needs a newer Sill on this Mac." : goodbye?.message ?? "\($0.macName) ended the session.") }
             }
         default: break   // a message this app has no use for, or one from a newer host
@@ -315,6 +321,7 @@ final class StreamClient: ObservableObject {
         if active != list.active { active = list.active }
         guard first else { return }
         failures = 0
+        quitThere = false
         defer { reconnecting = false }
         if !addedDisplays.isEmpty { add(addedDisplays) }   // the host keeps them for a while after a connection goes
         connected = true   // over TLS the first list is what says the Mac took this key
@@ -583,6 +590,7 @@ private final class LinkMeter {
             ages.append(max(0, (Date().timeIntervalSince1970 - header.timestamp) * 1000))
         case .pong where data.count >= 8:
             let sent = Double(bitPattern: data.prefix(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) })
+            guard sent > 0 else { break }                                   // SessionLink's own question, which has no time
             let now = ProcessInfo.processInfo.systemUptime, before = pressure.level
             trips.append((now - sent) * 1000)
             pressure.observe(rtt: now - sent, at: now)
