@@ -367,14 +367,54 @@ package final class StreamCoordinator {
     }
 
     /// The windows streamed beside the one picked, for a device that asks (kind 29).
-    private lazy var sideStreams = SideStreams(server: server, catalog: catalog, now: { [unowned self] in
+    private lazy var sideStreams: SideStreams = SideStreams(server: server, now: { [unowned self] in
         var main: UInt32?
         if case .window(let id) = active { main = id }
-        return .init(allowed: !lockReading.locked, mainWindow: main, bitratePerFrame: bitrate / max(fps, 1),
+        return .init(allowed: !lockReading.locked, mainWindow: main,
+                     mainDisplay: active == .desktop ? listedDisplay(catalog.desktopDisplayID) : nil, bitratePerFrame: bitrate / max(fps, 1),
                      prioritizeSpeed: prioritizeSpeed, software: useSoftwareEncoder, color: encoder?.color ?? .c420)
-    }, pixels: { [unowned self] window in
-        CaptureScale.windowSize(window.frame.size, knob: captureScale, displayScale: Self.displayScale(of: window))
+    }, source: { [unowned self] id in
+        if let display = DesktopWindow.display(of: id) {
+            guard let d = catalog.stopDisplay(display) else { return nil }
+            let filter = SCContentFilter(display: d, excludingApplications: catalog.ownApplication.map { [$0] } ?? [], exceptingWindows: [])
+            let (width, height) = CaptureScale.windowSize(CGSize(width: d.width, height: d.height), knob: captureScale, displayScale: Self.displayScale(of: filter))
+            return .init(filter: filter, width: width, height: height, of: .desktop(display: d.displayID, sills: addedDisplays.slot(of: d.displayID) != nil))
+        }
+        guard let w = catalog.window(id: id), w.frame.width >= 32, w.frame.height >= 32 else { return nil }
+        let (width, height) = CaptureScale.windowSize(w.frame.size, knob: captureScale, displayScale: Self.displayScale(of: w))
+        return .init(filter: SCContentFilter(desktopIndependentWindow: w), width: width, height: height, of: .window(display: nil, sills: false))
     })
+
+    /// The displays a Mac client added (kind 203).
+    private lazy var addedDisplays: AddedDisplays = AddedDisplays(displays: displays) { [weak self] in
+        guard let self else { return }
+        await self.catalog.refreshWindows()
+        self.broadcastList()
+        self.sideStreams.changed()
+    }
+
+    /// The Desktop's stops for a Mac client, which shows each in a window of its own, and the ID it knows one by.
+    private var listedDisplays: [DisplayInfo] {
+        catalog.desktopCandidates.enumerated().map { i, d in
+            DisplayInfo(id: listedDisplay(d.id) ?? d.id, name: SafeText.label(d.name ?? "", limit: 64), width: d.frame.width, height: d.frame.height,
+                        main: i == 0 ? true : nil, added: addedDisplays.slot(of: d.id))
+        }
+    }
+    private func listedDisplay(_ id: UInt32?) -> UInt32? {
+        catalog.desktopCandidates.first { $0.id == id }?.role == .sillDesktop ? DisplayInfo.virtualDesktop : id
+    }
+
+    /// A Mac client focused the window of another of the Desktop's stops (kind 40): the Desktop goes there.
+    private func pickDisplay(_ id: UInt32, from connection: NWConnection) async {
+        if id == DisplayInfo.virtualDesktop { return await showVirtualDesktop(for: ObjectIdentifier(connection)) }
+        for _ in 0..<250 where switching || goingBack { try? await Task.sleep(for: .milliseconds(20)) }
+        guard !switching, !goingBack, !shuttingDown, !lockReading.locked, let stop = catalog.desktopCandidates.first(where: { $0.id == id }),
+              active != .desktop || catalog.desktopDisplayID != id else { return }
+        let previous = catalog.desktopDisplayUUID
+        desktopAsker = ObjectIdentifier(connection)
+        catalog.chooseDesktopDisplay(stop.uuid)
+        await showDesktop(on: stop, previous: previous, why: "picked by \(deviceName(connection))")
+    }
     /// The source `select` is going to and its caller's reason (SourceChange), while it runs; nil outside it.
     private var selecting: (target: StreamSource, why: SourceChange.Why)?
     /// The reason for the next change of `active` when it is not `select`'s caller's (the lock mid-switch).
@@ -1481,6 +1521,7 @@ package final class StreamCoordinator {
                 self.macKeys.left(id)
                 self.unlockRefusedAt[id] = nil
                 self.sideStreams.deviceLeft(id)
+                self.addedDisplays.deviceLeft(id)
                 self.dockMenuAskedAt[id] = nil
                 self.keyframeRequestAt[id] = nil
                 self.viewportRefusedLineAt[id] = nil
@@ -3153,6 +3194,12 @@ package final class StreamCoordinator {
             // list: the Desktop at a connection's start or once the Mac stopped it, and after a move
             // what it watched, the Desktop or a window).
             await handlePick(source, why: .picked(device: deviceName(id: ObjectIdentifier(connection)), fromNothing: active == .none))
+        case .pickDisplay:
+            guard let pick = Wire.decode(PickDisplay.self, from: message.payload) else { LostInputs.count(.undecodable, from: sender); return }
+            if !reading.locked { await pickDisplay(pick.display, from: connection) }
+        case .addedDisplays:
+            guard let list = Wire.decode([AddedDisplay].self, from: message.payload) else { LostInputs.count(.undecodable, from: sender); return }
+            if !synthetic, appKitLoop, !reading.locked { addedDisplays.request(list, from: sender) }
         case .dockMenu:
             guard let ask = Wire.decode(DockMenu.self, from: message.payload) else { LostInputs.count(.undecodable, from: sender); return }
             if !reading.locked { dockMenu(ask, from: connection) }
@@ -3684,6 +3731,7 @@ package final class StreamCoordinator {
         pushPadContext()                     // players let go while locked, removed off console (PadHub)
         // Off console (another user, or the login window, on the screen): Sill's own Desktop display goes at once
         // (LockPolicy.makesDesktopDisplay: never off console).
+        if now == .offConsole { addedDisplays.removeAll() }
         if now == .offConsole, hasHeadlessDisplay {
             await removeHeadlessAtOnce(line: "Headless display: this session is off the console; removed Sill's display (it would be the displays of the user on the screen).") {
                 self.lockReading == .offConsole
@@ -7270,7 +7318,8 @@ package final class StreamCoordinator {
         s.switchOn = config.virtualDesktop
         // A window in full screen on it that streams as it is (FullScreenPick) shows it too: it would be taken out of full
         // screen as the Virtual Desktop goes.
-        s.shown = shown ?? (virtualDesktopShown || asItIs?.lands.map { virtualDesktopBounds()?.contains($0) == true } == true)
+        // Beside the picked one counts too (SideStreams).
+        s.shown = shown ?? (virtualDesktopShown || sideStreams.streams(DesktopWindow.id(display: DisplayInfo.virtualDesktop)) || asItIs?.lands.map { virtualDesktopBounds()?.contains($0) == true } == true)
         s.held = desktopHolders.hold(connectedDevices)
         s.locked = lockReading == .screenLocked
         s.offConsole = lockReading == .offConsole
@@ -10319,6 +10368,10 @@ package final class StreamCoordinator {
         list.sideStreams = SideStreams.maxWindows
         // And in the color a device asks for (wantedColor).
         list.videoColors = VideoColor.generation
+        // Each of the Desktop's stops, for a device that shows each in a window, and whether it may add some.
+        list.displays = listedDisplays
+        list.desktopDisplayID = listedDisplay(catalog.desktopDisplayID)
+        list.addedDisplays = appKitLoop && !synthetic && virtualDesktopAPIProblem == nil ? AddedDisplay.generation : nil
         // And a scroll over one of them, and its apps' Dock menus and badges.
         list.windowInput = true
         list.dockMenu = true

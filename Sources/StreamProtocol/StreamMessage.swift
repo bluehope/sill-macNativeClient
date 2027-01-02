@@ -258,6 +258,8 @@ public enum StreamMessageKind: UInt8 {
                              // one that the Mac's window list names (`macKeys`); host → that device JSON MacKeyAnswer, one for
                              // each ask, and a toggle it asked about that changed since. Only from a paired device; refused
                              // while the Mac is locked. A press is a person at the device, a look is not (DisplayWake)
+    case addedDisplays = 203 // device → host: JSON [AddedDisplay] — the displays a Mac client adds to the host, the whole
+                             // list each time; only to a host whose list says `addedDisplays`
     case unknown = 255       // never sent: what parseHeader yields for a kind this build does not know
 }
 

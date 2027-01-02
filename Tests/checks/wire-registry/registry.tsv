@@ -87,6 +87,7 @@ kind	64	textFocus	main	main	gated: hello.textFocus, list.textFocus
 kind	65	deviceTakes	main	main	gated: list.deviceTakes
 kind	66	identityProof	claimed	#666 pqc-identity	gated: hello.pqIdentity, list.pqIdentity
 kind	67	macKey	claimed	#763 key-row-mac-keys	gated: WindowList.macKeys
+kind	203	addedDisplays	claimed	mac-client-added-displays	gated: list.addedDisplays
 held	250	-	never	the checks' mutants renumber kinds onto these (docs/audio-plan.md §3.1)	
 held	251	-	never	the checks' mutants renumber kinds onto these (docs/audio-plan.md §3.1)	
 held	252	-	never	the checks' mutants renumber kinds onto these (docs/audio-plan.md §3.1)	
@@ -129,6 +130,10 @@ number	TrackpadGesture.generation	1	0.4.0	main
 number	UnlockTyping.followsGeneration	2	main	main	
 number	UnlockTyping.generation	2	main	main	
 number	VideoColor.generation	1	claimed	mac-client-color	
+number	AddedDisplay.generation	1	claimed	mac-client-added-displays	
+field	AddedDisplay.height	Int	claimed	mac-client-added-displays	gated: list.addedDisplays
+field	AddedDisplay.slot	UInt32	claimed	mac-client-added-displays	gated: list.addedDisplays
+field	AddedDisplay.width	Int	claimed	mac-client-added-displays	gated: list.addedDisplays
 field	AppDates.dates	[String: Double]	main	main	skipped
 field	AppDates.of	String	main	main	skipped
 field	AppDates.system	[String]?	main	main	skipped
@@ -298,6 +303,7 @@ field	DisplayInfo.id	UInt32	claimed	#66 mac-client	answer
 field	DisplayInfo.main	Bool?	claimed	#66 mac-client	answer
 field	DisplayInfo.name	String	claimed	#66 mac-client	answer
 field	DisplayInfo.width	Double	claimed	#66 mac-client	answer
+field	DisplayInfo.added	UInt32?	claimed	mac-client-added-displays	skipped
 field	DockMenu.app	String	claimed	#66 mac-client	gated: list.dockMenu
 field	DockMenu.Item.enabled	Bool	claimed	#66 mac-client	gated: list.dockMenu
 field	DockMenu.Item.id	Int	claimed	#66 mac-client	gated: list.dockMenu
@@ -653,6 +659,7 @@ field	WindowInfo.minimized	Bool?	main	main	skipped
 field	WindowInfo.title	String	0.3.0	main	floor
 field	WindowInfo.width	Int	0.3.0	main	floor
 field	WindowList.active	StreamSource	0.3.0	main	floor
+field	WindowList.addedDisplays	Int?	claimed	mac-client-added-displays	skipped
 field	WindowList.appDates	Int?	main	main	skipped
 field	WindowList.audio	Bool?	claimed	#66 mac-client	skipped
 field	WindowList.badges	[String: String]?	claimed	#66 mac-client	skipped

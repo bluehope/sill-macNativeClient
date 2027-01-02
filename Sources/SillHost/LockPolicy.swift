@@ -614,6 +614,9 @@ enum LockPolicy {
         l.sync = nil
         l.gamepads = nil
         l.sideStreams = nil
+        l.displays = nil
+        l.desktopDisplayID = nil
+        l.addedDisplays = nil
         l.windowInput = nil
         l.dockMenu = nil
         l.badges = nil

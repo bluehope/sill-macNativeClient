@@ -75,6 +75,23 @@ final class SillDisplays {
     /// The role's display, while it exists.
     func display(_ role: SillDisplayRole) -> VirtualDisplay? { made[role] }
 
+    /// The display a Mac client added in `slot`, made, or taking `size` in place.
+    func auxiliary(_ slot: UInt32, size: VirtualDisplay.ModeSize) throws -> VirtualDisplay {
+        let role = SillDisplayRole.auxiliary(slot)
+        guard SillDisplayRole.slots.contains(slot) else { throw CancellationError() }
+        if let current = display(role) {
+            if current.widthPt != size.width || current.heightPt != size.height {
+                guard try current.applyModes([size]) else { throw CancellationError() }
+                listedBy[role] = nil
+            }
+            return current
+        }
+        guard !guardHolds else { throw CancellationError() }
+        willMake(role)
+        return try make(role, widthPt: size.width, heightPt: size.height, refreshHz: 60,
+                        backing: (wide: 5120, high: 2880))
+    }
+
     /// Whether the role has a display: one made, or (a test host's) one said to be made.
     func exists(_ role: SillDisplayRole) -> Bool { made[role] != nil || said.contains(role) }
 
@@ -110,7 +127,7 @@ final class SillDisplays {
         MainWork.began("making a display of Sill's")
         MainWatch.shared.closely()
         // In the file before the private calls: the last line of a run that ends in them (#380).
-        print("Displays: making Sill's display for \(role == .stage ? "a window" : "the Desktop"), \(widthPt)×\(heightPt) pt @\(scale)× at \(Int(refreshHz)) Hz\(hdr ? ", HDR" : "").")
+        print("Displays: making Sill's display for \(role == .stage ? "a window" : (role == .desktop ? "the Desktop" : role.name)), \(widthPt)×\(heightPt) pt @\(scale)× at \(Int(refreshHz)) Hz\(hdr ? ", HDR" : "").")
         HostLog.shared.flush()
         noteScreens()
         do {

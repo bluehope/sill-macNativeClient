@@ -35,7 +35,11 @@ connected device asks for, or 4:2:0 when they differ, in HDR, and where its enco
 **Files go both ways** over main's own transfers: dropped on the picture, or with Get Files in the menu, whose files the person
 at the other Mac picks. #66's live drags between the two Macs are not back.
 
-**Off until the host has it again:** choosing a display by its ID.
+**Each display in a window of its own, and displays added.** The host lists the Desktop's stops with their IDs, as #66's did, and
+the client shows each in a window: the focused one is the Desktop, the others stream beside it. Its menu can also add up to six
+displays to the other Mac, each at Retina and its own size (5120 × 2880, 3840 × 2160, 2560 × 1440, or a window's), change one's
+size in place, and remove it. They go 30 s after the client left. Only Sill.app makes them, not the command-line host. Written
+from a version that ran between two Macs, and not yet run in this form.
 
 **What changed to get here**
 

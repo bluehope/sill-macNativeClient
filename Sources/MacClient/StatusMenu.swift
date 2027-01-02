@@ -123,6 +123,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 menu.addItem(item)
             }
         }
+        if client.hostAddsDisplays { addedDisplayItems(into: menu) }
         // By app, as the Dock groups them: the app opens all its windows; each window opens alone.
         var appOrder: [String] = []
         var byApp: [String: [WindowInfo]] = [:]
@@ -158,6 +159,28 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             apps.append(item)
         }
         menu.addItem(submenu("Open App", apps.isEmpty ? [note("Still listing apps…")] : apps))
+    }
+
+    private func addedDisplayItems(into menu: NSMenu) {
+        func sizes(_ slot: UInt32?) -> [NSMenuItem] {
+            var choices = [("5K, 5120 × 2880", CGSize(width: 5120, height: 2880)), ("4K, 3840 × 2160", CGSize(width: 3840, height: 2160)),
+                           ("2560 × 1440", CGSize(width: 2560, height: 1440))]
+            if let window = NSApp.orderedWindows.lazy.compactMap({ $0 as? StreamWindow }).first(where: { w in
+                slot == nil || client.hostDisplays.contains { $0.added == slot && w.source == .window(DesktopWindow.id(display: $0.id)) }
+            }), let size = window.contentView?.bounds.size {
+                choices.append(("Size of This Window", CGSize(width: size.width * 2, height: size.height * 2)))
+            }
+            return choices.map { name, size in
+                let item = action(name) { [weak self] in self?.client.addDisplay(size, slot: slot) }
+                item.state = client.addedDisplays.contains { $0.slot == slot && CGSize(width: $0.width, height: $0.height) == size } ? .on : .off
+                return item
+            }
+        }
+        for display in client.addedDisplays {
+            let remove = action("Remove") { [weak self] in self?.client.removeDisplay(display.slot) }
+            menu.addItem(submenu("Added Display \(display.slot)", sizes(display.slot) + [.separator(), remove], subtitle: "\(display.width) × \(display.height)"))
+        }
+        if client.addedDisplays.count < AddedDisplay.limit { menu.addItem(submenu("Add a Display", sizes(nil))) }
     }
 
     /// A check on a window open here, and "streaming" after the one the other Mac streams now.
