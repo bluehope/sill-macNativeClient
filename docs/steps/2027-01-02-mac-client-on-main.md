@@ -92,8 +92,9 @@ SILL_CLIENT_ID=org.example.sill-trial SILL_CLIENT_NAME="Sill Trial" Scripts/make
 
 Checks: `SILL_VIEWER_TEST_HOST="$PWD/.build/debug/SillHost" swift test --filter MacClientTests` after
 `swift build --product SillHost`. Run between two Macs on 2027-01-02: pairing and a reconnect, one
-window for the Desktop, its display following the window at Retina up to 5120 × 2820 pixels, short text over the clipboard both ways, an app's window and an
-added display beside the Desktop, a workspace opened again in its place, a file from Get Files with the same checksum, and the
-client back by itself about 4 s after its host started again. Not yet tried there: the input source, a changed network, the lock
-screen, sound, the middle button and the trackpad's pinch. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
+window for the Desktop, its display following the window at Retina up to 5120 × 2820 pixels, short text over the clipboard both
+ways, an app's window and an added display beside the Desktop, a workspace opened again in its place, a file from Get Files with
+the same checksum, the client back by itself about 4 s after its host started again and about 3 s after a cable was pulled for
+Wi-Fi, the input source by a shortcut that is another one on each Mac, sound, the middle button, and the trackpad's pinch and
+turn. Not yet tried there: a password typed fast at the lock screen. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
 captures two small windows of its own, so it needs Screen Recording.
