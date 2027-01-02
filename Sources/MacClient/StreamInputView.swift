@@ -422,6 +422,7 @@ final class StreamInputView: NSView {
     private func startKeys() {
         guard window?.isKeyWindow == true, window?.firstResponder === self else { return }
         SystemKeyTap.shared.attach(self)   // each time: the switch or Accessibility may have changed since
+        inputSourceShortcut.start()
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             guard let self, event.window === self.window, self.window?.firstResponder === self else { return event }
@@ -441,7 +442,24 @@ final class StreamInputView: NSView {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         SystemKeyTap.shared.detach(self)
+        inputSourceShortcut.stop()
         letGo()
+    }
+
+    /// This Mac's own shortcut for the input source, which changes the other Mac's while it has the keyboard.
+    private lazy var inputSourceShortcut = InputSourceShortcut { [weak self] keys in
+        guard let self else { return }
+        if self.client.hostInputSource { return self.switchInputSource() }
+        // A Mac that does not take that (an older one, or a locked one) gets the keys as they are.
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            self.forward(type, keyCode: keys.keyCode, flags: keys.modifiers, isRepeat: false, via: "input source")
+        }
+    }
+
+    /// The other Mac's input source, to and from its Latin one. The shortcut's keys go up there first.
+    private func switchInputSource() {
+        letGo()
+        emit(.inputSource(language: nil))
     }
 
     /// A key event, from the monitor or the system tap.
@@ -453,6 +471,10 @@ final class StreamInputView: NSView {
             FileHandle.standardError.write(Data(line.utf8))
         }
         #endif
+        if type == .keyDown, client.hostInputSource, inputSourceShortcut.keys?.match(keyCode, flags) == true {   // the system tap sees it first
+            if !isRepeat { switchInputSource() }
+            return
+        }
         guard let usage = MacKeyMap.hidUsages[keyCode] else { return }
         let modifiers = MacKeyMap.wireModifiers(flags)
         switch type {
@@ -460,7 +482,7 @@ final class StreamInputView: NSView {
             keysDown.insert(usage)
             emit(.key(hidUsage: usage, down: true, modifiers: modifiers))
         case .keyUp:
-            keysDown.remove(usage)
+            guard keysDown.remove(usage) != nil else { return }   // its down never went, or it was let go already
             emit(.key(hidUsage: usage, down: false, modifiers: modifiers))
         case .flagsChanged:
             guard let flag = MacKeyMap.modifierFlag[keyCode] else { return }

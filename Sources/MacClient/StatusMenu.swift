@@ -37,6 +37,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             settingsItems(into: menu)
             menu.addItem(.separator())
             menu.addItem(submenu("Gestures", gestureItems()))
+            if client.hostInputSource {
+                menu.addItem(action("Switch Input Source") { [weak self] in self?.client.sendInput(.inputSource(language: nil)) })
+            }
             menu.addItem(captureItem())
             menu.addItem(shareClipboardItem())
             if ClipboardPolicy.viewerNeedsAccessHelp(access: ClipboardPasteboard.access, switchOn: ClipboardSync.enabled) {

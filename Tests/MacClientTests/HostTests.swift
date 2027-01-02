@@ -110,6 +110,9 @@ final class HostTests: XCTestCase {
             client.sendInput(.pointer(button.down, x: 0.5, y: 0.5))
             client.sendInput(.pointer(button.up, x: 0.5, y: 0.5))
         }
+        XCTAssertTrue(client.hostInputSource)
+        client.sendInput(.inputSource(language: nil))
+        wait("the input source") { host.output.contains("nput source") }
         wait("the middle and side buttons") { host.output.components(separatedBy: "auxiliary mouse up").count == 4 }
         print("viewer test: \(frames) frames")
     }
