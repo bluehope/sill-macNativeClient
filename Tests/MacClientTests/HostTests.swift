@@ -17,7 +17,7 @@ final class HostTests: XCTestCase {
 
         init(_ path: String, _ extra: [String], directory: URL, realWindows: Bool, environment: [String: String]) throws {
             process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = ["--synthetic", "--no-clipboard", "--no-files"] + extra
+            process.arguments = ["--synthetic", "--no-clipboard"] + (environment["SILL_TEST_FILES_PICK"] == nil ? ["--no-files"] : []) + extra
             process.environment = ["PATH": "/usr/bin:/bin", "SILL_TEST_LOOPBACK": "1", "SILL_TEST_SOFTWARE_ENCODER": "1",
                                    "SILL_TEST_NO_ROUTER": "1", "SILL_TEST_NO_SCREEN": "1", "SILL_TEST_LOCK_IGNORE_MAC": "1",
                                    "SILL_TEST_INPUT_LOG": "1", "SILL_TEST_REMOTE_DIR": directory.path,
@@ -422,6 +422,24 @@ final class HostTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(4))
         XCTAssertEqual(windows.window(of: source)?.frame, frame, "in its place")
         XCTAssertEqual(windows.openSources.count, 2, "and the Desktop, once")
+    }
+
+    /// Get Files: what is picked on the other Mac arrives whole.
+    func testFilesPickedOnTheOtherMac() throws {
+        let file = directory.appendingPathComponent("Report.txt"), into = directory.appendingPathComponent("into")
+        let bytes = Data((0..<400_001).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try bytes.write(to: file)
+        try FileManager.default.createDirectory(at: into, withIntermediateDirectories: false)
+        let host = try start(["--pairing", "--remote"], environment: ["SILL_TEST_FILES_PICK": file.path, "SILL_TEST_FILES_LOG": "1"])
+        let (port, digits) = try code(of: host)
+        let client = StreamClient()
+        defer { client.disconnect() }
+        client.pairTyped(code: digits, address: "127.0.0.1:\(port)")
+        wait("files offered") { client.hostGivesFiles }
+        RunLoop.main.run(until: Date().addingTimeInterval(1))   // the list comes a moment before the host's file rules
+        client.getFiles(into: into)
+        wait("the file") { client.fileNote == "Received 1 file." }
+        XCTAssertEqual(try? Data(contentsOf: into.appendingPathComponent("Report.txt")), bytes, client.fileNote ?? "")
     }
 
     private static func local(_ port: UInt16) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!) }

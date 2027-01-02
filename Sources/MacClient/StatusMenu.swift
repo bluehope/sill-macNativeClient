@@ -63,16 +63,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 menu.addItem(allow)
             }
             menu.addItem(playSoundItem())
-            if client.hostGivesFiles {
-                menu.addItem(action("Get Files from \(client.macName)…") { [weak self] in
-                    let panel = NSOpenPanel()
-                    (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
-                    panel.prompt = "Save Here"
-                    panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-                    NSApp.activate()
-                    if panel.runModal() == .OK, let folder = panel.url { self?.client.getFiles(into: folder) }
-                })
-            }
             if let note = client.fileNote { menu.addItem(self.note(note)) }
             if let key = NSApp.orderedWindows.first(where: { $0 is StreamWindow && $0.styleMask.contains(.fullScreen) }) {
                 menu.addItem(action("Exit Full Screen") { key.toggleFullScreen(nil) })
@@ -170,6 +160,23 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(submenu("Open App", apps.isEmpty ? [note("Still listing apps…")] : apps))
         menu.addItem(submenu("Workspaces", workspaceItems()))
+        if client.hostGivesFiles { menu.addItem(action("Get Files from \(client.macName)…") { [weak self] in self?.getFiles() }) }
+    }
+
+    /// Where to save them first, then the files, in a panel on the other Mac.
+    private func getFiles() {
+        let panel = NSOpenPanel()
+        (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
+        panel.prompt = "Save Here"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        let chosen: (NSApplication.ModalResponse) -> Void = { [client] answer in
+            if answer == .OK, let folder = panel.url { client.getFiles(into: folder) }
+        }
+        let window = app.windows.front
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        guard let window else { return panel.begin(completionHandler: chosen) }
+        if window.attachedSheet == nil { panel.beginSheetModal(for: window, completionHandler: chosen) }
     }
 
     private func workspaceItems() -> [NSMenuItem] {

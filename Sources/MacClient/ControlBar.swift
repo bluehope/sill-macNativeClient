@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import StreamProtocol
 
 /// The controls over a Desktop window's picture, at its top centre: they take no room from the picture, so showing them
@@ -18,6 +19,9 @@ final class ControlBar: NSVisualEffectView {
     private let stats = NSTextField(labelWithString: "")
     private var hide: DispatchWorkItem?
     private var timer: Timer?
+    /// How files fare, in the numbers' place for a moment.
+    private var note: (words: String, until: Date)?
+    private var notes: AnyCancellable?
     /// The Virtual Desktop, at the size of its window.
     var onMatch: (() -> Void)?
     var onDisconnect: (() -> Void)?
@@ -50,6 +54,13 @@ final class ControlBar: NSVisualEffectView {
         addSubview(row)
         NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor),
                                      row.topAnchor.constraint(equalTo: topAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor)])
+        notes = client.$fileNote.dropFirst().compactMap { $0 }.sink { [weak self] words in
+            guard let self else { return }
+            self.note = (words, Date().addingTimeInterval(6))
+            self.isHidden = false
+            self.update()
+            if !Self.pinned { self.hideSoon(6) }
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -131,6 +142,7 @@ final class ControlBar: NSVisualEffectView {
         set(clipboard, ClipboardSync.blocked ? "exclamationmark.triangle" : "doc.on.clipboard", on: ClipboardSync.enabled && !ClipboardSync.blocked, enabled: shares)
         set(sound, AudioPlayer.enabled ? "speaker.wave.2" : "speaker.slash", on: AudioPlayer.enabled)
         set(pin, Self.pinned ? "pin.fill" : "pin", on: Self.pinned)
+        if let note, note.until > Date() { return stats.stringValue = note.words }
         let size = client.videoSize
         stats.stringValue = size.width == 0 ? "Waiting for the picture…"
             : (["\(Int(size.width))×\(Int(size.height))", client.videoColor.map { String($0.label.prefix(5)) }, client.linkStats.map { "\($0.fps) fps" },
