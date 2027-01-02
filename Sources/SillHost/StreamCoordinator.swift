@@ -2654,6 +2654,7 @@ package final class StreamCoordinator {
             displays.remove(.desktop)
             desktopLife.removed(at: CFAbsoluteTimeGetCurrent())
             headlessHz = nil
+            (virtualDesktopNow, desktopFollow) = (nil, nil)
             status.update { $0.sillDisplay = nil }
         }
         if !hasHeadlessDisplay {
@@ -2686,9 +2687,10 @@ package final class StreamCoordinator {
                 let cameHz = testVirtualDesktopKnobs.madeHz ?? hz       // SILL_TEST_VD_STEPS=made-30: macOS brings it up slower
                 headlessHz = Double(cameHz)
                 headlessRefusedHz = nil
-                testVirtualDisplay = VirtualDesktopSize.TestDisplay(made: asked, backing: .init(wide: asked.widthPt * asked.scale, high: asked.heightPt * asked.scale),
+                testVirtualDisplay = VirtualDesktopSize.TestDisplay(made: asked, backing: headlessBacking(asked, viewport: vp),
                                                                     hz: cameHz, knobs: testVirtualDesktopKnobs)
                 catalog.keepsSills = true
+                headlessFollows(asked, hz: cameHz, backing: headlessBacking(asked, viewport: vp), device: vp == nil ? nil : matched, name: device)
                 print(VirtualDesktopSize.createdLine(came: asked, asked: asked, hz: cameHz, id: nil, device: device))
                 if hdr { print("HDR: that display is said to be an HDR one (TEST ONLY).") }
                 status.update { $0.sillDisplay = HostStatusSnapshot.SillDisplay(widthPt: asked.widthPt, heightPt: asked.heightPt, scale: asked.scale, hz: cameHz, device: device) }
@@ -2699,8 +2701,9 @@ package final class StreamCoordinator {
             do {
                 // Made where every display of Sill's is (SillDisplays): the Desktop's identity ("Sill Desktop", 0x5111,
                 // 0x0002, serial 2: DesktopDisplays.role's `.sillDesktop`).
+                let room = headlessBacking(asked, viewport: vp)
                 made = try displays.make(.desktop, widthPt: asked.widthPt, heightPt: asked.heightPt, scale: asked.scale,
-                                         refreshHz: Double(hz), hdr: hdr)
+                                         refreshHz: Double(hz), backing: (room.wide, room.high), hdr: hdr)
             } catch {
                 if hdr { await makeHeadlessWithoutHDR("\(error)"); return }
                 print("Headless display: could not create virtual display (\(error)).")
@@ -2730,6 +2733,7 @@ package final class StreamCoordinator {
             let cameHz = d.reading.flatMap { $0.hz > 0 ? $0.hz : nil } ?? hz     // one that says no rate is taken at the rate asked for
             headlessHz = Double(cameHz)
             headlessRefusedHz = nil
+            headlessFollows(came, hz: cameHz, backing: .init(wide: d.backing.wide, high: d.backing.high), device: vp == nil ? nil : matched, name: device)
             print(VirtualDesktopSize.createdLine(came: came, asked: asked, hz: cameHz, id: d.displayID, device: device))
             if hdr {
                 print(HDRPolicy.displayLine("Sill's display for this Mac, which has no screen,", id: d.displayID, reference: VirtualDisplay.isReference, room: VirtualStage.room(of: d.displayID)))
@@ -6558,6 +6562,7 @@ package final class StreamCoordinator {
         displays.remove(.desktop)
         desktopLife.removed(at: CFAbsoluteTimeGetCurrent())     // a change of the Desktop's display, for the spacing
         headlessHz = nil
+        (virtualDesktopNow, desktopFollow) = (nil, nil)
         testVirtualDisplay = nil
         testDisplayHDR = nil
         status.update { $0.sillDisplay = nil }
@@ -8108,6 +8113,25 @@ package final class StreamCoordinator {
         return (CGSize(width: mode.width, height: mode.height), max(1, Int((Double(mode.pixelWidth) / Double(mode.width)).rounded())))
     }
 
+    /// Room for the display of a Mac with no screen to follow its device in place, as the Virtual Desktop's.
+    private func headlessBacking(_ size: VirtualDesktopSize.Size, viewport vp: Viewport?) -> VirtualDesktopSize.Backing {
+        VirtualDesktopSize.backing(made: size, follows: VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, screen: vp.flatMap(Self.screen))
+    }
+
+    /// What the display of a Mac with no screen now is, for following its device while the Virtual Desktop's switch is on.
+    private func headlessFollows(_ size: VirtualDesktopSize.Size, hz: Int, backing: VirtualDesktopSize.Backing,
+                                 device: ObjectIdentifier?, name: String?) {
+        virtualDesktopNow = VirtualDesktopNow(size: size, hz: hz, askedHz: hz, madeHz: hz, backing: backing, device: device, deviceName: name)
+        desktopFollow = VirtualDesktopSize.Follow(made: size, at: CFAbsoluteTimeGetCurrent())
+    }
+
+    /// Whether Sill's Desktop display follows the space of the device it is for now: the Virtual Desktop while it shows, and a
+    /// Mac with no screen's only display while the Desktop streams, with the Virtual Desktop's switch on.
+    private var followsDevice: Bool {
+        guard desktopLife.role == .headless else { return desktopLife.role == .virtualDesktop && virtualDesktopShown }
+        return config.virtualDesktop && catalog.clientCount > 0 && active == .desktop && !placeholderStreams && !lockReading.locked
+    }
+
     /// What the Virtual Desktop now is, for following its device, kind 16, Sill.app's card and the Desktop's rate.
     private func virtualDesktopMade(_ size: VirtualDesktopSize.Size, hz: Int, asked: Int, backing: VirtualDesktopSize.Backing,
                                     device: ObjectIdentifier?, name: String?, at now: Double) {
@@ -8453,7 +8477,6 @@ package final class StreamCoordinator {
         if now == .headless {
             catalog.sillsAsVirtualDesktop = false
             catalog.keepsSills = true
-            desktopFollow = nil
             status.update { $0.sillDisplay?.virtualDesktop = false }
             print("Virtual Desktop: no real screen works now; it is this Mac's only display until one does.")
         } else {
@@ -8782,8 +8805,8 @@ package final class StreamCoordinator {
         defer { if before == nil || before?.fps != v.fps || before?.screen?.hz != v.screen?.hz { followVirtualDesktopRate() } }
         adoptVirtualDesktopDevice()                     // the one it was for left: this device's space may be the one now
         // Only This device follows a device (a size the person chose, or the main display's, stays as chosen).
-        guard VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, virtualDesktopShown,
-              var follow = desktopFollow, virtualDesktopNow?.device == id, desktopLife.role == .virtualDesktop,
+        guard VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, followsDevice,
+              var follow = desktopFollow, virtualDesktopNow?.device == id,
               let size = deviceSize(v) else { return }
         let cause = VirtualDesktopSize.cause(roomBefore: before?.room.map { CGSize(width: $0.width, height: $0.height) },
                                              room: v.room.map { CGSize(width: $0.width, height: $0.height) },
@@ -8802,9 +8825,9 @@ package final class StreamCoordinator {
     /// again (back from a window or another stop): the space it has now (`.shown`), which may have changed meanwhile, taken
     /// after 1 s steady (what streams may still change its arrangement). Only This device follows a device.
     private func adoptVirtualDesktopDevice(stepper: ObjectIdentifier? = nil) {
-        guard var vd = virtualDesktopNow, var follow = desktopFollow, desktopLife.role == .virtualDesktop,
+        guard var vd = virtualDesktopNow, var follow = desktopFollow,
               VirtualDesktopSize.choice(config.virtualDesktopSize) == .device else { return }
-        let shown = virtualDesktopShown
+        let shown = followsDevice
         let wasShown = vd.shown
         vd.shown = shown
         virtualDesktopNow = vd
@@ -8830,6 +8853,7 @@ package final class StreamCoordinator {
 
     /// When the follow is next due, if one waits (now, if it is due already).
     private func followDue(now: Double) -> Double? {
+        if desktopLife.role == .headless, !followsDevice { return nil }
         switch desktopFollow?.due(now: now) {
         case .wait(let until)?: return until
         case .follow?: return now
@@ -8844,11 +8868,11 @@ package final class StreamCoordinator {
     /// another follow is under way (each looks again at its end).
     private func followVirtualDesktop() {
         guard !virtualDesktopChanging, !shuttingDown, var follow = desktopFollow, let vd = virtualDesktopNow,
-              desktopLife.role == .virtualDesktop, virtualDesktopShown,
+              followsDevice,
               case .follow(let size, let why) = follow.due(now: CFAbsoluteTimeGetCurrent()) else { return }
         let from = vd.size
         let step = VirtualDesktopSize.followStep(to: size, display: from, backing: vd.backing, way: VirtualDesktopSize.followWay,
-                                                 headless: false, locked: lockReading.locked)
+                                                 headless: desktopLife.role == .headless, locked: lockReading.locked)
         let name = vd.deviceName ?? "its device"
         switch step {
         case .later:
@@ -8905,7 +8929,7 @@ package final class StreamCoordinator {
             Task { @MainActor in self.lookAtVirtualDesktop() }
         }
         // Gone meanwhile (macOS removed it, switched off, Quit): its own line said so.
-        guard let outcome, !shuttingDown, displays.exists(.desktop), desktopLife.role == .virtualDesktop, headlessDisplay === display else { return }
+        guard let outcome, !shuttingDown, displays.exists(.desktop), headlessDisplay === display else { return }
         print(machine.traceLine(said: display == nil))
         let now = CFAbsoluteTimeGetCurrent()
         let backing = virtualDesktopNow?.backing
@@ -9198,7 +9222,13 @@ package final class StreamCoordinator {
     private func desktopDisplayLost() {
         let wasVirtual = desktopLife.role == .virtualDesktop
         desktopLife.removed(at: CFAbsoluteTimeGetCurrent())
-        if wasVirtual { virtualDesktopGone() } else { headlessHz = nil; status.update { $0.sillDisplay = nil } }
+        if wasVirtual {
+            virtualDesktopGone()
+        } else {
+            headlessHz = nil
+            (virtualDesktopNow, desktopFollow) = (nil, nil)
+            status.update { $0.sillDisplay = nil }
+        }
         catalog.keepsSills = false
         print(wasVirtual ? "Virtual Desktop: macOS removed it; its windows are where macOS put them."
                          : "Headless display: macOS removed Sill's display; the Desktop starts again on what is left.")
