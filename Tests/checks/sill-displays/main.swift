@@ -20,7 +20,12 @@ func check(_ ok: Bool, _ what: @autoclosure () -> String) {
 // MARK: The roles and their identities (macOS remembers a display by them: they never change)
 
 let stage = SillDisplayRole.stage, desktop = SillDisplayRole.desktop
-check(SillDisplayRole.allCases == [.stage, .desktop], "two roles, the stage's and the Desktop's: \(SillDisplayRole.allCases)")
+let added = (1...UInt32(AddedDisplay.limit)).map { SillDisplayRole.auxiliary($0) }
+check(SillDisplayRole.allCases == [.stage, .desktop] + added, "the stage's, the Desktop's, and each a Mac client can add: \(SillDisplayRole.allCases)")
+for (i, role) in added.enumerated() {
+    check(role.vendor == 0x5111 && role.product == 0x7479 && role.serial == 747901 + UInt32(i), "an added display's identity never changes")
+    check(DesktopDisplays.role(vendor: role.vendor, product: role.product, madeByStage: false) == .added, "it reads as an added one, no screen of the Mac's")
+}
 check(stage.name == "Sill" && stage.vendor == 0x5111 && stage.product == 0x0001 && stage.serial == 1,
       "the stage's display is milestone 3's \"Sill\", vendor 0x5111, product 0x0001, serial 1: \(stage.name) \(stage.vendor) \(stage.product) \(stage.serial)")
 check(desktop.name == "Sill Desktop" && desktop.vendor == 0x5111 && desktop.product == 0x0002 && desktop.serial == 2,
@@ -33,11 +38,11 @@ check(DesktopDisplays.role(vendor: desktop.vendor, product: desktop.product, mad
       "the Desktop's display reads as Sill's Desktop display")
 check(DesktopDisplays.role(vendor: desktop.vendor, product: desktop.product, madeByStage: true) == .sillDesktop,
       "the Desktop's display is never taken for the stage's, even at an ID the stage once had")
-check(Set(SillDisplayRole.allCases.map { "\($0.vendor)/\($0.product)/\($0.serial)" }).count == 2, "no two roles share an identity")
+check(Set(SillDisplayRole.allCases.map { "\($0.vendor)/\($0.product)/\($0.serial)" }).count == 2 + added.count, "no two roles share an identity")
 // One made beside another of its role for a number of its own (DisplayNumbers, #357): another serial each, since macOS makes no
 // second display of one identity; vendor and product, which say the role, stay.
 check(stage.serial(beside: 0) == stage.serial && desktop.serial(beside: 0) == desktop.serial, "the first has the role's own serial")
-check(Set(SillDisplayRole.allCases.flatMap { r in (0..<3).map { r.serial(beside: $0) } }).count == 6, "three of each role, six serials")
+check(Set(SillDisplayRole.allCases.flatMap { r in (0..<3).map { r.serial(beside: $0) } }).count == 3 * (2 + added.count), "three of each role, a serial each")
 check(desktop.serial(beside: 0, hdr: true) != desktop.serial && Set((0..<3).flatMap { [desktop.serial(beside: $0), desktop.serial(beside: $0, hdr: true)] }).count == 6,
       "an HDR display is another one to macOS, whatever stands beside it")
 // The guard's marker names the role, and the next launch reads it (DisplayMakeGuard.parse, launchLine).
@@ -263,12 +268,14 @@ check(coordinator.contains("guard VirtualDesktopSize.choice(config.virtualDeskto
 // Its size changes in place only in the coordinator's follow (driveInPlace), through VirtualDisplay's applyModes and
 // switchToListed, and its rate (Noah, 2026-12-20) only in the rate's follow (followVirtualDesktopRateInPlace), through
 // applyModes with the size the machine has: never elsewhere in the host.
-check(hostFiles.filter { $0 != "VirtualDisplay.swift" && $0 != "StreamCoordinator.swift"
+check(hostFiles.filter { $0 != "VirtualDisplay.swift" && $0 != "StreamCoordinator.swift" && $0 != "SillDisplays.swift"
                          && (source("Sources/SillHost/\($0)").contains(".applyModes(") || source("Sources/SillHost/\($0)").contains(".switchToListed(")) }.isEmpty
       && occurrences(".applyModes(", coordinator) == 3 && occurrences(".switchToListed(", coordinator) == 1
       && coordinator.contains("answered = (try? d.applyModes([mode(s)], refreshHz: Double(rate))) ?? false")
       && coordinator.contains("answered = (try? d.applyModes([VirtualDisplay.ModeSize(width: s.widthPt, height: s.heightPt)], refreshHz: Double(rate))) ?? false"),
-      "a display changes in place only in the coordinator's two follows (its size, its rate) and its change of Color")
+      "the Desktop's display changes in place only in the coordinator's two follows (its size, its rate) and its change of Color")
+check(manager.contains("guard try current.applyModes([size]) else { throw CancellationError() }") && occurrences(".applyModes(", manager) == 1
+      && !manager.contains(".switchToListed("), "and one a Mac client added, only in SillDisplays.auxiliary")
 check(coordinator.contains("        displays.willMake(.desktop)\n        let t0 = CFAbsoluteTimeGetCurrent()\n        if testVirtualDesktop {"),
       "its marker is written just before it is made, or said to be")
 check(coordinator.contains("let up = await displays.waitUntilUp(made, as: .desktop, timeout: 3, mayMake: { !lockReading.locked })\n        let newDisplay = up.display\n"), "it is waited for there")

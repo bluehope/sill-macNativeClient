@@ -133,7 +133,9 @@ for raw in 0...255 {
 // 66, the post-quantum identity's proof (branch pqc-identity): not one, each side sends it by itself once a connection.
 // 29 to 31 and 35 to 42, the Mac client's (#66): not one while this host takes none of them. Whoever adds one to the host
 // decides it here (a drop, 35, and a Dock menu's item, 39, are a person's).
-eq(kinds, 63, "every kind there is decided (a new kind: say here whether it is a person at the device)")
+// 203, the displays a Mac client adds: not one, sent again by itself after a reconnect. 29, 39 and 40, which this host takes now:
+// the client sends each as its windows change; a click that goes with one is a kind 8.
+eq(kinds, 64, "every kind there is decided (a new kind: say here whether it is a person at the device)")
 for (raw, what) in [(6, "a pick, the device's own Desktop request among them"), (9, "the viewport"), (17, "a settings change"),
                     (21, "show your pairing code"), (27, "a menu fetched"), (32, "the clipboard"),
                     (43, "the Mac's sound, which only a host sends"), (44, "a keyframe request"),
