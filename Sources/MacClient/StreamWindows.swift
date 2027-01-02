@@ -69,7 +69,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// The controls over the Desktop's picture, in whichever Desktop window has the stream.
     private lazy var controls: ControlBar = {
         let bar = ControlBar(client: client) { (NSApp.delegate as? AppDelegate)?.status }
-        bar.onMatch = { [weak self] in self?.openVirtualDesktop() }
+        bar.onMatch = { [weak self] in self?.chooseDesktopSize(.fit) }
         bar.onDisconnect = { (NSApp.delegate as? AppDelegate)?.disconnect() }
         input.controls = bar
         return bar
@@ -700,6 +700,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         guard let window = open[source] else { return }
         requested = source
         showing = source
+        input.fixedSize = fixedSize(of: source)
         if input.superview !== window.container {
             input.removeFromSuperview()
             input.frame = window.container.bounds

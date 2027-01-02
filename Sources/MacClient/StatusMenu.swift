@@ -133,7 +133,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 menu.addItem(item)
             }
         }
-        if client.hostAddsDisplays { addedDisplayItems(into: menu) }
+        displayItems(into: menu)
         // By app, as the Dock groups them: the app opens all its windows; each window opens alone.
         var appOrder: [String] = []
         var byApp: [String: [WindowInfo]] = [:]
@@ -171,7 +171,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(submenu("Open App", apps.isEmpty ? [note("Still listing apps…")] : apps))
     }
 
-    func addedDisplayItems(into menu: NSMenu) {
+    /// The Virtual Desktop's size, and the displays added to the other Mac.
+    func displayItems(into menu: NSMenu) {
+        if client.hostVirtualDesktop {
+            let sizes = DesktopSize.allCases.map { size in
+                let item = action(size.label) { [weak self] in self?.app.windows.chooseDesktopSize(size) }
+                item.state = DesktopSize.current == size ? .on : .off
+                return item
+            }
+            menu.addItem(submenu("Virtual Desktop Size", sizes, subtitle: DesktopSize.current.label))
+        }
+        if client.hostAddsDisplays { addedDisplayItems(into: menu) }
+    }
+
+    private func addedDisplayItems(into menu: NSMenu) {
         func sizes(_ slot: UInt32?) -> [NSMenuItem] {
             var choices = [("5K, 5120 × 2880", CGSize(width: 5120, height: 2880)), ("4K, 3840 × 2160", CGSize(width: 3840, height: 2160)),
                            ("2560 × 1440", CGSize(width: 2560, height: 1440))]
