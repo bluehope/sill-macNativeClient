@@ -7,6 +7,7 @@ import StreamProtocol
 @MainActor final class Engine: NSObject, NSApplicationDelegate {
     private let channel = Channel(FileHandle(fileDescriptor: STDIN_FILENO, closeOnDealloc: false))
     private var host: StreamCoordinator?
+    private let filePanels = FilePanels()
     private var activity: NSObjectProtocol?
     private var offer: RemoteAccess.PairingOffer?
     private var wantsCode = false
@@ -50,6 +51,13 @@ import StreamProtocol
             host = c
             c.keepRunningOnListenerFailure()
             c.setMacName(Trial.macName)
+            DeviceKeyGuard.start()
+            // A device's Get Files: Sill.app's own panel, in the picture it is shown (FilePanels, linked from Sill.app's sources).
+            c.onFilesPick = { [filePanels, weak c] id, name, transfer, view in
+                filePanels.pick(device: id, name: name, transfer: transfer, view: view, coordinator: c)
+            }
+            c.onFilesPickClosed = { [filePanels] id, transfer in filePanels.close(device: id, transfer: transfer) }
+            c.onFilesPickMoved = { [filePanels] id, transfer, display in filePanels.follow(device: id, transfer: transfer, display: display) }
             await c.start(preselect: nil, promptForPermissions: false)
             publish()
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in

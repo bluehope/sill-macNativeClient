@@ -91,7 +91,7 @@ struct StudioApp {
             }
             guard result == 0, peer.sun_family == AF_UNIX else { exit(2) }
             setvbuf(stdout, nil, _IOLBF, 0)   // the log has each line as it is said
-            app.setActivationPolicy(.prohibited)
+            app.setActivationPolicy(.accessory)   // no Dock icon, and its Open panel can take the keys
             let engine = Engine()
             app.delegate = engine
             withExtendedLifetime(engine) { app.run() }
