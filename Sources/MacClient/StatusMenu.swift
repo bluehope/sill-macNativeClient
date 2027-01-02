@@ -198,6 +198,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             return item
         }
         menu.addItem(submenu("Frame Rate", rates, subtitle: "\(s.maxFPS) fps"))
+        if let audio = s.sendAudio {
+            menu.addItem(toggle("Send Audio", audio) { [weak self] in self?.client.changeSettings(HostSettingsChange(sendAudio: !audio)) })
+        }
         menu.addItem(toggle("Prioritize Encoding Speed", s.prioritizeSpeed) { [weak self] in
             self?.client.changeSettings(HostSettingsChange(prioritizeSpeed: !s.prioritizeSpeed))
         })
@@ -237,14 +240,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func playSoundItem() -> NSMenuItem {
-        let item = toggle("Play Sound", AudioPlayer.enabled) { [app] in
+        let item = toggle("Play Sound", AudioPlayer.enabled) { [app, client] in
             AudioPlayer.enabled.toggle()
+            client.takesSound(AudioPlayer.enabled)
             if !AudioPlayer.enabled { app.audio.stop() }
-            app.windows.requestSideStreams()   // the host taps, or gives the apps their sound back
         }
-        item.toolTip = client.hostAudio ? "The sound of the apps open here plays on this Mac and is silenced on \(client.macName)."
-                                        : "\(client.macName)’s Sill does not send sound yet."
-        item.isEnabled = client.hostAudio
+        item.toolTip = "The sound of what \(client.macName) streams, while Send Audio is on there."
         return item
     }
 

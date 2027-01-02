@@ -614,6 +614,9 @@ enum LockPolicy {
         l.sync = nil
         l.gamepads = nil
         l.sideStreams = nil
+        l.windowInput = nil
+        l.dockMenu = nil
+        l.badges = nil
         if r == .offConsole { l.nativeTouch = nil }
         l.appDates = nil
         l.macKeys = nil

@@ -39,7 +39,7 @@ let package = Package(
         // app's session code (StreamClient and its policies), compiled here unchanged, as
         // VirtualDisplayProbe links the host's VirtualDisplay.swift; Sources/MacClient has the
         // AppKit and SwiftUI side.
-        .executableTarget(name: "MacClient", dependencies: ["StreamProtocol"]),
+        .executableTarget(name: "MacClient", dependencies: ["StreamProtocol", "SillAudio"]),
         .testTarget(name: "MacClientTests", dependencies: ["StreamProtocol", "MacClient"]),
         // A Dock icon for one of the other Mac's apps: Sill Viewer carries it in Contents/Helpers and
         // makes a named copy per remote app (DockProxies).
