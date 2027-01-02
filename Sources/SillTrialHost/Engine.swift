@@ -27,6 +27,8 @@ import StreamProtocol
         config.internetAccess = false
         config.requirePairing = true
         config.virtualDesktop = true
+        // Tailscale counts as away from home, where Sill streams at a pixel a point. Here both ends are a desk's Macs: as at home.
+        (config.awayBitrate, config.awayCaptureScale) = (config.bitrate, config.captureScale)
         config.sendAudio = true
         config.shareFiles = true
         config.shortcutsByDevices = false
