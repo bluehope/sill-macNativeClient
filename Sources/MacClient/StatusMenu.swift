@@ -40,13 +40,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(captureItem())
             menu.addItem(shareClipboardItem())
             if ClipboardPolicy.viewerNeedsAccessHelp(access: ClipboardPasteboard.access, switchOn: ClipboardSync.enabled) {
-                let allow = action(ClipboardPolicy.Copy.viewerAccessButton) {
+                let allow = action("Allow Clipboard Access…") {
                     if !NSWorkspace.shared.open(ClipboardPolicy.pastePrivacyURL),
                        let root = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
                         NSWorkspace.shared.open(root)
                     }
                 }
-                allow.toolTip = ClipboardPolicy.Copy.viewerAccessHint
+                allow.toolTip = "Set this app to Allow under Paste from Other Apps in Privacy & Security. Copies from the other Mac still arrive."
                 menu.addItem(allow)
             }
             menu.addItem(playSoundItem())
