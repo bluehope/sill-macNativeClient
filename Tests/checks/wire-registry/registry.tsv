@@ -960,6 +960,7 @@ mackey	shareClipboardImages	HostSettings.swift	0.7.0	main
 mackey	shareFiles	HostSettings.swift	0.7.0	main	
 mackey	shortcutsByDevices	HostSettings: Devices Can Run Your Shortcuts	claimed	#763 key-row-mac-keys	left alone
 mackey	showPairingWindowToScreenSharing	HostSettings.swift	0.6.0	main	
+mackey	deviceSettings	TrialSettings.swift	claimed	mac-trial-host	
 mackey	SillClient.captureSystemShortcuts	SystemKeyTap.swift	claimed	#66 mac-client	
 mackey	SillClient.dockIcons	DockProxies.swift	claimed	#66 mac-client	
 mackey	SillClient.lastMac	AppDelegate.swift	claimed	#66 mac-client	
