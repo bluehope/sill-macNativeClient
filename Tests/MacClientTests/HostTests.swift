@@ -15,7 +15,7 @@ final class HostTests: XCTestCase {
         private var said = ""
         var output: String { lock.lock(); defer { lock.unlock() }; return said }
 
-        init(_ path: String, _ extra: [String], directory: URL, realWindows: Bool) throws {
+        init(_ path: String, _ extra: [String], directory: URL, realWindows: Bool, environment: [String: String]) throws {
             process.executableURL = URL(fileURLWithPath: path)
             process.arguments = ["--synthetic", "--no-clipboard", "--no-files"] + extra
             process.environment = ["PATH": "/usr/bin:/bin", "SILL_TEST_LOOPBACK": "1", "SILL_TEST_SOFTWARE_ENCODER": "1",
@@ -26,6 +26,7 @@ final class HostTests: XCTestCase {
                 process.environment?["SILL_TEST_NO_SCREEN"] = nil
                 process.environment?["SILL_TEST_LOCKED_FILE"] = directory.appendingPathComponent("locked").path
             }
+            process.environment?.merge(environment) { $1 }
             process.standardOutput = log
             process.standardError = log
             log.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -75,9 +76,9 @@ final class HostTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func start(_ extra: [String] = [], realWindows: Bool = false) throws -> Host {
+    private func start(_ extra: [String] = [], realWindows: Bool = false, environment: [String: String] = [:]) throws -> Host {
         guard let path = ProcessInfo.processInfo.environment["SILL_VIEWER_TEST_HOST"] else { throw XCTSkip("Set SILL_VIEWER_TEST_HOST") }
-        let host = try Host(path, extra, directory: directory, realWindows: realWindows)
+        let host = try Host(path, extra, directory: directory, realWindows: realWindows, environment: environment)
         self.host = host
         wait("the host runs") { host.output.contains("Nothing is streaming yet") }
         return host
@@ -111,6 +112,32 @@ final class HostTests: XCTestCase {
         }
         wait("the middle and side buttons") { host.output.components(separatedBy: "auxiliary mouse up").count == 4 }
         print("viewer test: \(frames) frames")
+    }
+
+    /// The Virtual Desktop has the size of the window here, and follows it. The host only says that it makes the display.
+    @MainActor
+    func testTheVirtualDesktopFollowsTheWindow() throws {
+        let host = try start(["--virtual-desktop"], environment: ["SILL_TEST_VIRTUAL_DESKTOP": "1"])
+        let client = StreamClient()
+        client.picksDesktopItself = false
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { client.disconnect() }
+        wait("connected") { client.connected }
+        XCTAssertTrue(client.hostVirtualDesktop)
+        XCTAssertEqual(client.hostDesktopStops, 3)
+        let screen = ViewportScreen(pixelWidth: 2880, pixelHeight: 5120, scale: 2, phone: false, hz: 60)
+        client.sendViewport(Viewport(width: 1600, height: 1000, scale: nil, fps: 60, screen: screen))
+        client.select(.desktop)
+        // The test's software encoder streams a pixel a point. The display is at two, which the host says.
+        wait("a start on the Virtual Desktop") { client.showsVirtualDesktop && client.videoSize == CGSize(width: 1600, height: 1000) }
+        client.sendViewport(Viewport(width: 2560, height: 1440, scale: nil, fps: 60, screen: screen))
+        wait("5K") { client.videoSize == CGSize(width: 2560, height: 1440) }
+        XCTAssertFalse(host.output.contains("beyond the backing"), "the display follows the window, it is not made again")
+        client.showNextDisplay()
+        wait("the first display") { client.active == .desktop && !client.showsVirtualDesktop }
+        client.showVirtualDesktop()
+        wait("the Virtual Desktop by its name") { client.showsVirtualDesktop }
+        print("viewer test: the virtual desktop", host.output.components(separatedBy: "\n").filter { $0.contains("irtual") }.joined(separator: " | "))
     }
 
     /// Two small windows of this test's own, streamed beside the Desktop. It reads the real screen, so it asks first.

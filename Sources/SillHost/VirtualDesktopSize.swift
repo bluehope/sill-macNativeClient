@@ -551,10 +551,14 @@ package enum VirtualDesktopSize {
     /// a square of `backingCap` pixels, never less than its own pixels each way, so the device it is made for, and any
     /// device that takes it over later, connected when it was made or not, is followed in place either way round. A
     /// person's chosen size or the main display's never follows, so it is made as every display Sill made: its own pixels.
-    static func backing(made: Size, follows: Bool) -> Backing {
+    ///
+    /// `screen`: the screen of the device it is made for. A Mac's can be wider than the cap (5120 × 2880), and a
+    /// window on it grows up to it, so the backing holds that screen too, its longer side across.
+    static func backing(made: Size, follows: Bool, screen: Screen? = nil) -> Backing {
         let own = Backing(wide: made.widthPt * made.scale, high: made.heightPt * made.scale)
         guard follows else { return own }
-        return Backing(wide: max(own.wide, backingCap), high: max(own.high, backingCap))
+        let sides = screen.map { [$0.pixelWidth, $0.pixelHeight].map { min($0, maxSide * scale) } } ?? []
+        return Backing(wide: max(own.wide, backingCap, sides.max() ?? 0), high: max(own.high, backingCap, sides.min() ?? 0))
     }
 
     /// Whether `size`'s pixels fit `backing` (a turn landing at 1x first takes the same pixels: P2c).

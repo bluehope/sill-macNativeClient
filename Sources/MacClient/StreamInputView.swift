@@ -184,8 +184,13 @@ final class StreamInputView: NSView {
     func sendViewportNow() {
         viewportWork?.cancel()
         guard client.connected, bounds.width > 0, bounds.height > 0 else { return }
+        let screen = (window?.screen ?? NSScreen.main).map { screen in
+            let pixels = screen.convertRectToBacking(screen.frame).size
+            return ViewportScreen(pixelWidth: Int(min(pixels.width, pixels.height)), pixelHeight: Int(max(pixels.width, pixels.height)),
+                                  scale: Double(screen.backingScaleFactor), phone: false, hz: screen.maximumFramesPerSecond)
+        }
         client.sendViewport(Viewport(width: Double(bounds.width), height: Double(bounds.height), scale: textScale,
-                                     fps: StreamClient.wantedFPS()))
+                                     fps: StreamClient.wantedFPS(), screen: screen))
     }
 
     // MARK: Holding input through a switch

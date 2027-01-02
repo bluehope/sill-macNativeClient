@@ -949,6 +949,7 @@ mackey	SillClient.lastMac	AppDelegate.swift	claimed	#66 mac-client
 mackey	SillClient.playSound	AudioPlayer.swift	claimed	#66 mac-client	
 mackey	SillClient.savedMacs	SavedMacs.swift	claimed	mac-client-link	
 mackey	SillClient.shareClipboard	ClipboardSync.swift	claimed	#66 mac-client	
+mackey	SillClient.startOnVirtualDesktop	StreamClient.swift	claimed	mac-client-virtual-desktop	
 mackey	syncFolder	HostSettings.swift	main	main	
 mackey	terminalPairing	HostSettings.swift	main	main	
 mackey	unlockByDevices	HostSettings.swift	main	main	
