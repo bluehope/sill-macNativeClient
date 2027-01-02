@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 
 enum Action: Codable, Sendable {
-    case pair, cancel, remove(String), screen, accessibility, stop
+    case pair, cancel, remove(String), screen, accessibility, clipboard, stop
 }
 
 struct Peer: Codable, Equatable, Identifiable, Sendable {
@@ -25,6 +25,8 @@ struct Snapshot: Codable, Equatable, Sendable {
     var screen = false
     var input = false
     var canPost = false
+    /// Copies made here reach the MacBook (macOS: Paste from Other Apps).
+    var clipboard = false
     var needsInputPermission: Bool { ready && (!input || !canPost) }
     var statusLine: String {
         guard needsInputPermission else { return message }

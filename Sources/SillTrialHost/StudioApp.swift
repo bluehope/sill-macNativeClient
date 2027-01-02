@@ -16,7 +16,7 @@ import SwiftUI
         popover.behavior = .transient
         popover.delegate = self
         popover.contentViewController = NSHostingController(rootView: Dashboard(model: model))
-        popover.contentSize = NSSize(width: 364, height: 536)
+        popover.contentSize = NSSize(width: 364, height: 580)
         model.updated = { [weak self] in self?.refresh() }
         refresh()
         let events = NSWorkspace.shared.notificationCenter

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sill Host Preview (Sources/SillTrialHost): .build/Sill Host Preview.app, a menu bar Host to try this branch beside Sill.app.
-# It has its own bundle ID, port and keychain items, and it is signed ad hoc, so macOS asks for its privacy grants again
-# after every build.
+# It has its own bundle ID, port and keychain items, and it is signed ad hoc unless
+# SILL_SIGN_IDENTITY names an identity: then macOS asks for its privacy grants again after every build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release -j "${SILL_JOBS:-3}" --product SillTrialHost
@@ -41,6 +41,7 @@ cp -R Packaging/AppIcon.icon "$icon/AppIcon.icon"
 sed -i '' -e 's/srgb:0.10196,0.10196,0.10980/srgb:0.16000,0.62000,0.50000/' -e 's/srgb:0.00000,0.00000,0.00000/srgb:0.03000,0.30000,0.26000/' "$icon/AppIcon.icon/icon.json"
 xcrun actool --compile "$PWD/$app/Contents/Resources" --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon \
     --output-partial-info-plist "$icon/icon.plist" "$icon/AppIcon.icon" > "$icon/actool.log"
-codesign --force --timestamp=none --sign - "$app"
+identity="${SILL_SIGN_IDENTITY:--}"   # the same identity each time keeps the privacy grants across builds
+codesign --force --timestamp=none --sign "$identity" ${SILL_SIGN_KEYCHAIN:+--keychain "$SILL_SIGN_KEYCHAIN"} "$app"
 codesign --verify --strict "$app"
 echo "Built $app"

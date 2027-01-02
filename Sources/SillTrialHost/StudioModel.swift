@@ -78,8 +78,9 @@ import Darwin
         let env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("SILL_") }
         process.environment = env
         process.standardInput = child
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        let log = Self.log()
+        process.standardOutput = log
+        process.standardError = log
         process.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async { self?.ended(proc) }
         }
@@ -101,6 +102,14 @@ import Darwin
             self.state = info
             self.updated?()
         }
+    }
+
+    /// This run's log, for a problem that has to be looked into: readable by this user alone, and begun anew at each start.
+    private static func log() -> FileHandle {
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/\(Trial.name)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let fd = open(folder.appendingPathComponent("host.log").path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        return fd >= 0 ? FileHandle(fileDescriptor: fd, closeOnDealloc: true) : .nullDevice
     }
 
     func send(_ action: Action) {

@@ -76,6 +76,9 @@ import StreamProtocol
             if host?.remote?.remove(fingerprint: id) != nil { warning = "페어링을 해제할 수 없습니다." }
         case .screen:
             if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+        case .clipboard:
+            // Listed in System Settings only once macOS has asked about this app.
+            if MacClipboard.access() == .notAsked { MacClipboard.askOnce { } }
         case .accessibility:
             if !AXIsProcessTrusted() {
                 let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
@@ -94,6 +97,7 @@ import StreamProtocol
         // Query the process that posts the input. Never prompt from the status timer.
         info.input = AXIsProcessTrusted()
         info.canPost = CGPreflightPostEventAccess()
+        info.clipboard = MacClipboard.access() == .allowed
         info.warning = warning
         let remote = state.remote
         switch remote?.listener {

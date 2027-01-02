@@ -60,6 +60,7 @@ import SwiftUI
                     permission("화면 기록", info.screen, .screen, "ScreenCapture")
                     permission(info.input && !info.canPost ? "원격 입력" : "손쉬운 사용",
                                info.input && info.canPost, .accessibility, "Accessibility")
+                    permission("클립보드 보내기", info.clipboard, .clipboard, "Pasteboard")
                     if info.needsInputPermission {
                         Text(info.canPost
                              ? "창 제어를 위해 손쉬운 사용에서 \(Trial.name)를 켜세요."
@@ -67,6 +68,9 @@ import SwiftUI
                             .font(.caption).fixedSize(horizontal: false, vertical: true)
                     } else if !info.screen {
                         Text("Studio에서 화면 기록을 허용하세요.").font(.caption)
+                    } else if !info.clipboard {
+                        Text("여기서 복사한 내용을 MacBook에서 쓰려면 ‘다른 앱에서 붙여넣기’에서 \(Trial.name)를 허용하세요.")
+                            .font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -77,7 +81,7 @@ import SwiftUI
                 Button("앱 종료") { model.ask(.quit) }.buttonStyle(.link).disabled(model.stopping)
             }
         }
-        .padding(18).frame(width: 364, height: 536, alignment: .topLeading)
+        .padding(18).frame(width: 364, height: 580, alignment: .topLeading)
     }
 
     private var connection: some View {
