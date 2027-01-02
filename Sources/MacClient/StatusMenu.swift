@@ -169,6 +169,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             apps.append(item)
         }
         menu.addItem(submenu("Open App", apps.isEmpty ? [note("Still listing apps…")] : apps))
+        menu.addItem(submenu("Workspaces", workspaceItems()))
+    }
+
+    private func workspaceItems() -> [NSMenuItem] {
+        let saved = Workspace.all(of: client.macName).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+        let opens = saved.map { name, workspace in action(name) { [weak self] in self?.app.windows.openWorkspace(workspace) } }
+        let save = action("Save This Workspace…") { [weak self] in self?.app.windows.saveWorkspace() }
+        save.isEnabled = app.windows.front != nil
+        guard !saved.isEmpty else { return [save] }
+        let forgets = saved.map { name, _ in action(name) { [client] in Workspace.save(nil, named: name, of: client.macName) } }
+        return opens + [.separator(), save, submenu("Forget", forgets)]
     }
 
     /// The Virtual Desktop's size, and the displays added to the other Mac.

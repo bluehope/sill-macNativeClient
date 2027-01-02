@@ -44,7 +44,7 @@ struct RemoteSize {
 
 final class StreamWindows: NSObject, NSWindowDelegate {
     private var sizes: [UInt32: RemoteSize] = [:]
-    private let client: StreamClient
+    let client: StreamClient
     private(set) lazy var input: StreamInputView = {
         let view = StreamInputView(client: client)
         view.live = live
@@ -150,7 +150,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             DispatchQueue.main.async {
                 guard let self, self.client.connected else { return }
                 self.windowsChanged(self.client.windows)
-                if !before.isEmpty { new.forEach { self.open(.window(DesktopWindow.id(display: $0.id))) } }
+                if !before.isEmpty { new.forEach { self.open(.window(DesktopWindow.id(display: $0.id))); self.placeAdded($0) } }
             }
         }.store(in: &subscriptions)
         client.$windows.sink { [weak self] list in
@@ -244,6 +244,10 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     }
 
     var openSources: Set<StreamSource> { Set(open.keys) }
+    func window(of source: StreamSource) -> StreamWindow? { open[source] }
+    /// The added displays that take their window's size, and where the windows of those asked for go (a workspace's).
+    var fittedDisplays: Set<UInt32> = []
+    var placesComing: [UInt32: DisplayPlacement] = [:]
 
     // MARK: Windows kept across sessions
 
