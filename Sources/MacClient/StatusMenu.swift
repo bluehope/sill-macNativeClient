@@ -40,6 +40,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(submenu("Gestures", gestureItems()))
             if client.hostInputSource {
                 menu.addItem(action("Switch Input Source") { [weak self] in self?.client.sendInput(.inputSource(language: nil)) })
+                let choices = InputSourceShortcut.Choice.allCases.map { choice in
+                    let item = action(choice.label) { [weak self] in
+                        InputSourceShortcut.Choice.current = choice
+                        self?.app.windows.inputSourceShortcutChanged()
+                    }
+                    item.state = InputSourceShortcut.Choice.current == choice ? .on : .off
+                    return item
+                }
+                menu.addItem(submenu("Input Source Shortcut", choices, subtitle: InputSourceShortcut.Choice.current.label))
             }
             menu.addItem(captureItem())
             menu.addItem(shareClipboardItem())

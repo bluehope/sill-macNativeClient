@@ -459,6 +459,8 @@ final class StreamInputView: NSView {
         }
     }
 
+    func restartInputSourceShortcut() { if keyMonitor != nil { inputSourceShortcut.start() } }
+
     /// The other Mac's input source, to and from its Latin one. The shortcut's keys go up there first.
     private func switchInputSource() {
         letGo()
