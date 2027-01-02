@@ -20,6 +20,19 @@ final class RemoteSizeTests: XCTestCase {
         XCTAssertEqual(size.listed(new, now: 5), new, "the app kept its size")
     }
 
+    func testAnAddedDisplayFitsItsWindow() {
+        let display = AddedDisplay(slot: 2, width: 3840, height: 2160)
+        func fits(_ width: CGFloat, _ height: CGFloat) -> [Int]? { display.fitted(to: CGSize(width: width, height: height)).map { [$0.width, $0.height] } }
+        XCTAssertEqual(fits(3000, 2001), [3000, 2000])
+        XCTAssertEqual(fits(800, 600), [1600, 1200])
+        XCTAssertEqual(fits(6000, 3000), [5120, 2560])
+        XCTAssertEqual(fits(900, 2000), [1280, 2844])
+        XCTAssertNil(fits(0, 600))
+        for size in [(3000, 2001), (800, 600), (6000, 3000), (900, 2000), (500, 4000)] as [(CGFloat, CGFloat)] {
+            XCTAssertTrue(AddedDisplay.valid([display.fitted(to: CGSize(width: size.0, height: size.1))!]), "\(size)")
+        }
+    }
+
     /// A workspace's window is found again by its ID, else by its app and title where only one has them, and never by a reused ID.
     func testAWorkspaceFindsItsWindows() throws {
         func info(_ id: UInt32, _ title: String, _ app: String = "app.one") -> WindowInfo {

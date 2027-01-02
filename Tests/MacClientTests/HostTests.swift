@@ -230,6 +230,33 @@ final class HostTests: XCTestCase {
         wait("the capture again") { starts() == before + 1 }
     }
 
+    /// Frames before pixels: a link that is behind makes the Desktop's picture smaller, never its display, and only for a device
+    /// that asks.
+    @MainActor
+    func testTheDesktopShrinksForADeviceThatPutsFramesFirst() throws {
+        let host = try start(["--virtual-desktop"], environment: ["SILL_TEST_VIRTUAL_DESKTOP": "1"])
+        let client = StreamClient()
+        client.picksDesktopItself = false
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { client.disconnect() }
+        wait("connected") { client.connected }
+        XCTAssertTrue(client.hostStreamPriority)
+        var viewport = Viewport(width: 2560, height: 1440, scale: nil, fps: 60,
+                                screen: ViewportScreen(pixelWidth: 2880, pixelHeight: 5120, scale: 2, phone: false, hz: 60))
+        func say(_ motion: Bool, _ level: Int) {
+            (viewport.preferMotion, viewport.congestionLevel) = (motion, level)
+            client.send(.viewport, payload: Wire.encode(viewport))
+        }
+        say(false, 2)
+        client.select(.desktop)
+        wait("the whole picture") { client.showsVirtualDesktop && client.videoSize == CGSize(width: 2560, height: 1440) }
+        say(true, 2)
+        wait("a smaller one") { client.videoSize == CGSize(width: 1280, height: 720) }
+        say(true, 0)
+        wait("the whole again") { client.videoSize == CGSize(width: 2560, height: 1440) }
+        XCTAssertEqual(host.output.components(separatedBy: "said, never made").count, 2, "the display was made once and kept")
+    }
+
     /// A Mac with no screen: Sill's display is its only one, and follows the window here too.
     @MainActor
     func testTheOnlyDisplayFollowsTheWindow() throws {

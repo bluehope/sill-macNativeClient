@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var windows = StreamWindows(client: client)
     private(set) lazy var mainMenu = MainMenu(client: client)
     private(set) var status: StatusMenu?
-    private var clipboardSync: ClipboardSync?
+    private(set) var clipboardSync: ClipboardSync?
     let audio = AudioPlayer()
     private var connectWindow: NSWindow?
     private var subscriptions = Set<AnyCancellable>()

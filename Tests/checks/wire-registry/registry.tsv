@@ -635,6 +635,8 @@ field	Viewport.scale	Double?	0.3.0	main	floor
 field	Viewport.screen	ViewportScreen?	0.7.0	main	skipped
 field	Viewport.width	Double	0.3.0	main	floor
 field	Viewport.color	String?	claimed	mac-client-color	gated: list.videoColors
+field	Viewport.congestionLevel	Int?	claimed	mac-client-priority	gated: list.streamPriority
+field	Viewport.preferMotion	Bool?	claimed	mac-client-priority	gated: list.streamPriority
 field	ViewportRoom.height	Double	0.7.0	main	skipped
 field	ViewportRoom.width	Double	0.7.0	main	skipped
 field	ViewportScreen.hz	Int?	main	main	skipped
@@ -709,6 +711,7 @@ field	WindowList.rebuildDesk	Bool?	claimed	#66 mac-client	skipped
 field	WindowList.recordings	Int?	0.7.0	main	skipped
 field	WindowList.sideButtons	Bool?	claimed	mac-client-side-buttons	skipped
 field	WindowList.sideStreams	Int?	claimed	#66 mac-client	skipped
+field	WindowList.streamPriority	Bool?	claimed	mac-client-priority	skipped
 field	WindowList.specialKeys	Int?	main	main	skipped
 field	WindowList.stats	Int?	main	main	skipped
 field	WindowList.sync	Int?	main	main	skipped
@@ -966,6 +969,7 @@ mackey	SillClient.shareClipboard	ClipboardSync.swift	claimed	#66 mac-client
 mackey	SillClient.keepsControls	ControlBar.swift	claimed	mac-client-controls	
 mackey	SillClient.desktopSize	DesktopSize.swift	claimed	mac-client-desktop-size	
 mackey	SillClient.inputSourceShortcut	InputSourceShortcut.swift	claimed	mac-client-input-source	
+mackey	SillClient.motionFirst	StreamPriority.swift	claimed	mac-client-priority	
 mackey	SillClient.startOnVirtualDesktop	StreamClient.swift	claimed	mac-client-virtual-desktop	
 mackey	SillClient.videoColor	StreamClient.swift	claimed	mac-client-color	
 mackey	syncFolder	HostSettings.swift	main	main	

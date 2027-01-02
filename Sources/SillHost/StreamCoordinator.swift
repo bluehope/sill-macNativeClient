@@ -360,9 +360,15 @@ package final class StreamCoordinator {
     }
     private var refusedColors: Set<VideoColor> = []
 
-    /// Starts what streams again when its color is no longer the one asked for. A switch under way is looked at after it.
-    private func followColor() async {
-        guard active != .none, !switching, !shuttingDown, !lockReading.locked, let encoder, encoder.color != wantedColor else { return }
+    /// The Desktop's picture as the only device connected asks for it (MacStreamRate), and what streams now has.
+    private var macRate: MacStreamRate { MacStreamRate(viewport: connections.count == 1 ? connections.keys.first.flatMap { viewports[$0] } : nil) }
+    private var streamRaster = 0
+
+    /// Starts what streams again when its color, or the Desktop's picture size, is no longer the one asked for. A switch under way
+    /// is looked at after it.
+    private func followAsked() async {
+        guard active != .none, !switching, !shuttingDown, !lockReading.locked, let encoder,
+              encoder.color != wantedColor || (active == .desktop && !virtualDesktopChanging && streamRaster != macRate.raster) else { return }
         await select(active)
     }
 
@@ -3423,7 +3429,7 @@ package final class StreamCoordinator {
             if restored { await catalog.refreshWindows() }
             await applyViewportToActiveWindow(retryStage: panelChanged)
             if flipWaited { await applyPending() }
-            await followColor()
+            await followAsked()
         case .pairingWanted:
             // "Show your pairing code" (Pair This iPad…): only from a device near the Mac (the home
             // door, from loopback, this network or peer-to-peer Wi-Fi), once per 30 s per connection.
@@ -5577,6 +5583,8 @@ package final class StreamCoordinator {
                   + " (TEST ONLY: \(VirtualDesktopBudget.testEncoderVariable))")
             (width, height) = held
         }
+        let rate = source == .desktop && picture != .placeholder ? macRate : MacStreamRate()
+        (width, height) = rate.size(width, height)
         let refresh = shownHz(source, picture: picture, staged: sourceRect != nil)
         // The Virtual Desktop on its way to another rate: by the one it will have.
         let displayHz = source == .desktop && refresh.sills ? StreamRate.coming(rate: fps, now: refresh.hz, wanted: virtualDesktopRateWanted) : refresh.hz
@@ -5654,6 +5662,7 @@ package final class StreamCoordinator {
         fullScreenFollow = FullScreenPick.Follow()
         outOfReach = nil
         active = source
+        streamRaster = rate.raster
         streamDisplayScale = displayScale
         if !virtualDisplay, asItIs == nil, !placeholderStreams,
            filter != nil, case .window(let id) = source {
@@ -6436,7 +6445,7 @@ package final class StreamCoordinator {
         menusPolled()
         sideStreams.changed()
         readDockBadges()
-        Task { await followColor() }
+        Task { await followAsked() }
         // Another keyboard layout since the last list: the caps of a device's own keyboard follow it (KeyLegends).
         if !lockReading.locked, injector.keyLegends() != sentLegends { broadcastList() }
         // A swipe on the Mac left the app in its full screen, or came back to it, with no window of the list changed: what the
@@ -10462,6 +10471,8 @@ package final class StreamCoordinator {
         list.sideStreams = SideStreams.maxWindows
         // And in the color a device asks for (wantedColor).
         list.videoColors = VideoColor.generation
+        // And smaller while the link is behind, for one that puts frames first (macRate).
+        list.streamPriority = true
         // And starts its captures again on a device's word (refreshPicture).
         list.rebuildDesk = true
         // Each of the Desktop's stops, for a device that shows each in a window, and whether it may add some.

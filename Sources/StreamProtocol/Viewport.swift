@@ -38,6 +38,11 @@ public struct Viewport: Codable, Hashable {
     /// The color this device asks for, a `VideoColor`'s raw value (Mac client). Nil: 4:2:0, as every device before it. Sent
     /// only to a host whose window list says `videoColors`. A name the host does not know is none. Set after the initializer.
     public var color: String?
+    /// Frames before pixels on the Desktop (Mac client): while `congestionLevel` is above 0 its picture is made smaller
+    /// (MacStreamRate). Nil and false: the resolution stays. Sent only to a host whose window list says `streamPriority`.
+    public var preferMotion: Bool?
+    /// How far behind this device's link is, 0 to 2, with `preferMotion`.
+    public var congestionLevel: Int?
 
     public init(width: Double, height: Double, scale: Double?, localCursor: Bool? = nil, fps: Int? = nil,
                 room: ViewportRoom? = nil, screen: ViewportScreen? = nil) {
