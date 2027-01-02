@@ -7,9 +7,13 @@ and gets the client to run against the host as it is now, before anything else c
 **Works:** pairing with a code over TLS, a pinned reconnect after the host restarts, the Desktop's picture, keys, and a
 mouse's buttons, the middle and side ones too. `Tests/MacClientTests` does all of it against a synthetic host on loopback.
 
-**Off until the host has it again:** several live windows at once (kinds 29 to 31), Dock menus, live drags, files
-dropped on a window, badges, the sound, and choosing a display by its ID. The client asks for each only when a host
-says it takes it.
+**Several windows live at once** (kinds 29 to 31, `SideStreams`): the host captures each window the client shows beside
+the picked one, where it is on the Mac, at 15 pictures a second and the stream's own resolution, six at most. Clicking one
+brings it forward and makes it the main stream. None is captured or sent while the Mac is locked. Unlike in #66, no window
+moves to a display of Sill's own, and a window behind takes no scroll yet.
+
+**Off until the host has it again:** Dock menus, live drags, files dropped on a window, badges, the sound, and choosing a
+display by its ID. The client asks for each only when a host says it takes it.
 
 **What changed to get here**
 
@@ -32,4 +36,5 @@ SILL_CLIENT_ID=org.example.sill-trial SILL_CLIENT_NAME="Sill Trial" Scripts/make
 ```
 
 Checks: `SILL_VIEWER_TEST_HOST="$PWD/.build/debug/SillHost" swift test --filter MacClientTests` after
-`swift build --product SillHost`. Not yet tried between two Macs.
+`swift build --product SillHost`. Not yet tried between two Macs. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
+captures two small windows of its own, so it needs Screen Recording.
