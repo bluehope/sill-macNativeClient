@@ -268,10 +268,12 @@ final class HostTests: XCTestCase {
         client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
         defer { client.disconnect() }
         wait("connected") { client.connected }
-        let screen = ViewportScreen(pixelWidth: 2880, pixelHeight: 5120, scale: 2, phone: false, hz: 60)
+        // On a 4K screen first, then larger on the 5K one beside it.
+        var screen = ViewportScreen(pixelWidth: 2160, pixelHeight: 3840, scale: 2, phone: false, hz: 60)
         client.sendViewport(Viewport(width: 1600, height: 1000, scale: nil, fps: 60, screen: screen))
         client.select(.desktop)
         wait("its display") { host.output.contains("created 1600×1000 pt @2×") }
+        screen = ViewportScreen(pixelWidth: 2880, pixelHeight: 5120, scale: 2, phone: false, hz: 60)
         client.sendViewport(Viewport(width: 2560, height: 1440, scale: nil, fps: 60, screen: screen))
         wait("5K in place") { host.output.contains("followed in place") }
         print("viewer test: the only display", host.output.components(separatedBy: "\n").filter { $0.contains("isplay") || $0.contains("irtual") }.joined(separator: " | "))

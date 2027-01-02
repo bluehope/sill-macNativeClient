@@ -2704,10 +2704,10 @@ package final class StreamCoordinator {
                 let cameHz = testVirtualDesktopKnobs.madeHz ?? hz       // SILL_TEST_VD_STEPS=made-30: macOS brings it up slower
                 headlessHz = Double(cameHz)
                 headlessRefusedHz = nil
-                testVirtualDisplay = VirtualDesktopSize.TestDisplay(made: asked, backing: headlessBacking(asked, viewport: vp),
+                testVirtualDisplay = VirtualDesktopSize.TestDisplay(made: asked, backing: followBacking(asked, viewport: vp),
                                                                     hz: cameHz, knobs: testVirtualDesktopKnobs)
                 catalog.keepsSills = true
-                headlessFollows(asked, hz: cameHz, backing: headlessBacking(asked, viewport: vp), device: vp == nil ? nil : matched, name: device)
+                headlessFollows(asked, hz: cameHz, backing: followBacking(asked, viewport: vp), device: vp == nil ? nil : matched, name: device)
                 print(VirtualDesktopSize.createdLine(came: asked, asked: asked, hz: cameHz, id: nil, device: device))
                 if hdr { print("HDR: that display is said to be an HDR one (TEST ONLY).") }
                 status.update { $0.sillDisplay = HostStatusSnapshot.SillDisplay(widthPt: asked.widthPt, heightPt: asked.heightPt, scale: asked.scale, hz: cameHz, device: device) }
@@ -2718,7 +2718,7 @@ package final class StreamCoordinator {
             do {
                 // Made where every display of Sill's is (SillDisplays): the Desktop's identity ("Sill Desktop", 0x5111,
                 // 0x0002, serial 2: DesktopDisplays.role's `.sillDesktop`).
-                let room = headlessBacking(asked, viewport: vp)
+                let room = followBacking(asked, viewport: vp)
                 made = try displays.make(.desktop, widthPt: asked.widthPt, heightPt: asked.heightPt, scale: asked.scale,
                                          refreshHz: Double(hz), backing: (room.wide, room.high), hdr: hdr)
             } catch {
@@ -7543,7 +7543,7 @@ package final class StreamCoordinator {
         // space both ways (VirtualDesktopSize.backing); a size the person chose is made as every display Sill makes.
         let follows = VirtualDesktopSize.choice(config.virtualDesktopSize) == .device
         let screen = follows ? vp.flatMap(Self.screen) : nil
-        let backing = VirtualDesktopSize.backing(made: asked, follows: follows, screen: screen)
+        let backing = followBacking(asked, viewport: vp)
         let space = follows ? vp.map(Self.space) : nil
         // An iPhone's: made pixel for pixel, and the size that works if macOS does not keep that (Noah, 2026-11-24).
         let works = follows ? vp.flatMap(worksSize) : nil
@@ -8135,9 +8135,12 @@ package final class StreamCoordinator {
         return (CGSize(width: mode.width, height: mode.height), max(1, Int((Double(mode.pixelWidth) / Double(mode.width)).rounded())))
     }
 
-    /// Room for the display of a Mac with no screen to follow its device in place, as the Virtual Desktop's.
-    private func headlessBacking(_ size: VirtualDesktopSize.Size, viewport vp: Viewport?) -> VirtualDesktopSize.Backing {
-        VirtualDesktopSize.backing(made: size, follows: VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, screen: vp.flatMap(Self.screen))
+    /// Room for Sill's Desktop display to follow its device in place. A Mac client's window can go to another of its screens, and
+    /// its desktop can be 5K on any of them, so its room is 5120 × 2880 at least, whatever screen it starts on.
+    private func followBacking(_ size: VirtualDesktopSize.Size, viewport vp: Viewport?) -> VirtualDesktopSize.Backing {
+        var room = VirtualDesktopSize.backing(made: size, follows: VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, screen: vp.flatMap(Self.screen))
+        if vp?.color != nil { (room.wide, room.high) = (max(room.wide, 5120), max(room.high, 2880)) }     // only a Mac client says a color
+        return room
     }
 
     /// What the display of a Mac with no screen now is, for following its device while the Virtual Desktop's switch is on.
