@@ -227,7 +227,7 @@ func comesBefore(_ a: String, _ b: String) -> Bool {
     return x.upperBound <= y.lowerBound
 }
 check(comesBefore("guard await headlessDisplaySettled() else { return }", "let hdr = HDRPolicy.displayHDR(hdrSeen(making: true))")
-      && comesBefore("let hdr = HDRPolicy.displayHDR(hdrSeen(making: true))", "displays.willMake(.desktop)") && noScreen.contains("refreshHz: Double(hz), hdr: hdr)"),
+      && comesBefore("let hdr = HDRPolicy.displayHDR(hdrSeen(making: true))", "displays.willMake(.desktop)") && noScreen.contains("refreshHz: Double(hz), backing: (room.wide, room.high), hdr: hdr)"),
       "a Mac with no screen: its display by the Virtual Desktop's rule, once the devices said their hellos and the displays settled")
 check(noScreen.components(separatedBy: "if hdr { await makeHeadlessWithoutHDR(").count == 3 && comesBefore("if hdr { await makeHeadlessWithoutHDR(\"\\(error)\"); return }", "could not create virtual display")
       && coordinator.contains("        hdrDisplayRefused = true\n        await ensureHeadlessDisplayIfNeeded()\n"), "one that can't be made HDR is made ordinary: such a Mac never goes without")
@@ -258,8 +258,10 @@ check(coordinator.contains("had: virtualDesktopHad), why: why, at: now)\n       
       "a follow in place to an iPhone's size that did not land follows the size that works next, where the display stays")
 check(occurrences("VirtualDesktopSize.cause(roomBefore: before?.room", coordinator) == 1,
       "the room tells a turn from a tap, from the device's viewport before and this one")
-check(coordinator.contains("guard VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, virtualDesktopShown,"),
-      "its device's space is followed only while it shows (a window's arrangement never resizes it)")
+check(coordinator.contains("guard VirtualDesktopSize.choice(config.virtualDesktopSize) == .device, followsDevice,")
+      && coordinator.contains("guard desktopLife.role == .headless else { return desktopLife.role == .virtualDesktop && virtualDesktopShown }")
+      && coordinator.contains("return config.virtualDesktop && catalog.clientCount > 0 && active == .desktop && !placeholderStreams && !lockReading.locked"),
+      "its device's space is followed only while it shows (a window's arrangement never resizes it), a Mac with no screen's too")
 // Its size changes in place only in the coordinator's follow (driveInPlace), through VirtualDisplay's applyModes and
 // switchToListed, and its rate (Noah, 2026-12-20) only in the rate's follow (followVirtualDesktopRateInPlace), through
 // applyModes with the size the machine has: never elsewhere in the host.

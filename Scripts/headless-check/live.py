@@ -37,6 +37,8 @@ Phase 2a (virtual-desktop-2a, 2026-11-18; Noah: "should default to resolution an
   iPad's 30, and at 60 while an iPhone at 60 is there, the display left alone.
 - screen60: the same Mac, an iPad mini that says its 60 Hz screen (Noah, 2026-12-23): made at 60 Hz; an iPhone in Low Power Mode with
   a 120 Hz screen, asking 60, joins and leaves: it stays at 60 (nothing wants more; it is raised in place when a stream does).
+- turned: with the Virtual Desktop on, the screenless Mac's one display follows an iPad mini turned upright, in place;
+  turnedoff: with it off, it keeps the size it was made at, as before.
 - nosize: a client that sends no viewport: #200's 1920×1080, at 120 Hz, and the line says no device's screen is known.
 - software120: a late 120 fps viewport leaves the software stream and its headless display alone.
 - raise (#561, on #568's machine): a display macOS brought up at 30 Hz (SILL_TEST_VD_STEPS=made-30) goes up to 60 in place when an iPhone at 60 joins,
@@ -71,7 +73,7 @@ Phase 2a (virtual-desktop-2a, 2026-11-18; Noah: "should default to resolution an
 Each host lives under 40 s and is killed at the end.
 
     Scripts/headless-check/live.py OUT [switch|view|screenless|flicker|waiting|sleep|goneasleep|dropoff|after|nodevice|
-                                        lidclose|tapwake|ownlid|ownlidawake|size|screen60|nosize|software120|raise|raiseno|guard|guardok|guardkill|hang|offconsole|kept|
+                                        lidclose|tapwake|ownlid|ownlidawake|size|screen60|turned|turnedoff|nosize|software120|raise|raiseno|guard|guardok|guardkill|hang|offconsole|kept|
                                         switchoff|lidlock|lidmonitor|lidfreeze|lidalone|hdr|hdrlate|all]
 
 Needs .build/release/SillHost (swift build -c release), or another build's in HEADLESS_CHECK_HOST. Exits 1 when a verdict
@@ -509,6 +511,29 @@ def run_screen60(out):
     verdict(len(h.all(CREATED)) == 1 and not h.all(RAISED), "one display, its rate never changed")
 
 
+def run_turned(out, switch=True):
+    name = "turned" if switch else "turnedoff"
+    print(f"== {name}: a screenless Mac, the Virtual Desktop {'on' if switch else 'off'}; an iPad mini turned six seconds on", flush=True)
+    d, l = files(out, name, STANDIN, "0")
+    h = Host(out, name, {"SILL_TEST_HEADLESS": d, "SILL_TEST_LOCKED_FILE": l}, args=["--virtual-desktop"] if switch else [])
+    def side(w, high):
+        return ('{"width":%d,"height":%d,"fps":60,"room":{"width":%d,"height":%d},' % (w, high, w, high)
+                + '"screen":{"pixelWidth":1488,"pixelHeight":2266,"scale":2,"phone":false,"hz":60}}')
+    c = client(h, out, name + "-c1", 14, ["desktop", "--hello=0.8.0", "--device=iPad mini",
+                                          f"--raw9={side(1133, 744)}@0.2", f"--raw9={side(744, 1133)}@6"], start=1.0)
+    c.join(); h.stop()
+    created = h.first(CREATED)[1]
+    verdict(created is not None and created.startswith("Headless display: created 1218×800 pt @2× "), f"made sideways: {created!r}")
+    follow = r"^Virtual Desktop: .* followed in place in "
+    line = h.first(follow)[1]
+    if switch: verdict(len(h.all(follow)) == 1 and "800×1218 pt @2×" in (line or ""), f"followed the turn once, upright: {line!r}")
+    else: verdict(line is None, f"the turn changed nothing: {line!r}")
+    verdict(len(h.all(CREATED)) == 1, "the same display, made once")
+
+
+def run_turnedoff(out): run_turned(out, switch=False)
+
+
 def run_nosize(out):
     print("== nosize: a screenless Mac; a client that sends no viewport", flush=True)
     d, l = files(out, "nosize", STANDIN, "0")
@@ -756,7 +781,7 @@ def main():
                       ("waiting", run_waiting), ("sleep", run_sleep), ("goneasleep", run_goneasleep), ("dropoff", run_dropoff),
                       ("after", run_after), ("nodevice", run_nodevice), ("lidclose", run_lidclose), ("tapwake", run_tapwake),
                       ("ownlid", run_ownlid), ("ownlidawake", run_ownlidawake),
-                      ("size", run_size), ("screen60", run_screen60), ("nosize", run_nosize), ("software120", run_software120),
+                      ("size", run_size), ("screen60", run_screen60), ("turned", run_turned), ("turnedoff", run_turnedoff), ("nosize", run_nosize), ("software120", run_software120),
                       ("raise", run_raise), ("raiseno", run_raiseno), ("guard", run_guard), ("guardok", run_guardok),
                       ("guardkill", run_guardkill), ("hang", run_hang),
                       ("offconsole", run_offconsole), ("kept", run_kept), ("switchoff", run_switchoff),
