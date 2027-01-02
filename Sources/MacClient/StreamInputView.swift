@@ -396,6 +396,17 @@ final class StreamInputView: NSView {
 
     // MARK: Gestures
 
+    private var zoom = NativePinch(.magnify), turn = NativePinch(.rotate)
+
+    /// Two fingers pinched or turned on the trackpad: the other Mac's app gets the same gesture, where it began.
+    override func magnify(with event: NSEvent) {
+        for e in zoom.take(event.phase, at: fraction(event, clamped: false), delta: Double(event.magnification)) { emit(e) }
+    }
+
+    override func rotate(with event: NSEvent) {
+        for e in turn.take(event.phase, at: fraction(event, clamped: false), delta: Double(event.rotation)) { emit(e) }
+    }
+
     /// A swipe macOS hands the app (System Settings › Trackpad's "Swipe between pages"): the host's
     /// gesture of the same direction. Three-finger swipes macOS keeps for itself never get here; the
     /// Mac menu sends those.
@@ -522,6 +533,7 @@ final class StreamInputView: NSView {
         if middleDown { middleDown = false; client.sendInput(.pointer(.middleUp, x: 0.5, y: 0.5)) }
         for side in sideDown { client.sendInput(.pointer(side.up, x: 0.5, y: 0.5)) }
         sideDown.removeAll()
+        for end in [zoom.finish(), turn.finish()] { if let end { client.sendInput(end) } }
     }
 
     deinit {
