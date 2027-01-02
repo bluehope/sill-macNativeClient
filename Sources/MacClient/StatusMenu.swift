@@ -170,8 +170,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
         panel.prompt = "Save Here"
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        let chosen: (NSApplication.ModalResponse) -> Void = { [client] answer in
+            if answer == .OK, let folder = panel.url { client.getFiles(into: folder) }
+        }
+        let window = app.windows.front
+        window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        if panel.runModal() == .OK, let folder = panel.url { client.getFiles(into: folder) }
+        guard let window else { return panel.begin(completionHandler: chosen) }
+        if window.attachedSheet == nil { panel.beginSheetModal(for: window, completionHandler: chosen) }
     }
 
     /// What gives way on `display` while the link is behind.
@@ -194,6 +200,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let saved = Workspace.all(of: client.macName).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
         let opens = saved.map { name, workspace in action(name) { [weak self] in self?.app.windows.openWorkspace(workspace) } }
         let save = action("Save This Workspace…") { [weak self] in self?.app.windows.saveWorkspace() }
+        save.isEnabled = app.windows.front != nil
         guard !saved.isEmpty else { return [save] }
         let forgets = saved.map { name, _ in action(name) { [client] in Workspace.save(nil, named: name, of: client.macName) } }
         return opens + [.separator(), save, submenu("Forget", forgets)]

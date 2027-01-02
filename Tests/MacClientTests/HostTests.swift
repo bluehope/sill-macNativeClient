@@ -17,7 +17,7 @@ final class HostTests: XCTestCase {
 
         init(_ path: String, _ extra: [String], directory: URL, realWindows: Bool, environment: [String: String]) throws {
             process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = ["--synthetic", "--no-clipboard", "--no-files"] + extra
+            process.arguments = ["--synthetic", "--no-clipboard"] + (environment["SILL_TEST_FILES_PICK"] == nil ? ["--no-files"] : []) + extra
             process.environment = ["PATH": "/usr/bin:/bin", "SILL_TEST_LOOPBACK": "1", "SILL_TEST_SOFTWARE_ENCODER": "1",
                                    "SILL_TEST_NO_ROUTER": "1", "SILL_TEST_NO_SCREEN": "1", "SILL_TEST_LOCK_IGNORE_MAC": "1",
                                    "SILL_TEST_INPUT_LOG": "1", "SILL_TEST_REMOTE_DIR": directory.path,
@@ -381,6 +381,92 @@ final class HostTests: XCTestCase {
         defer { client.disconnect() }
         client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
         use(client, host)
+    }
+    /// A workspace through the menu's own item: a window closed here comes back in its place. Another process's small window on
+    /// the real screen, so it asks first.
+    @MainActor
+    func testTheMenuOpensAWorkspace() throws {
+        guard ProcessInfo.processInfo.environment["SILL_VIEWER_TEST_WINDOWS"] == "1", CGPreflightScreenCaptureAccess() else {
+            throw XCTSkip("Set SILL_VIEWER_TEST_WINDOWS=1 and allow Screen Recording")
+        }
+        NSApplication.shared.setActivationPolicy(.accessory)
+        // An app of its own, as a window without a bundle ID is never kept.
+        let other = directory.appendingPathComponent("Other.app").path
+        let script = """
+            ObjC.import('AppKit'); var w;
+            function run() {
+                w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect(40, 40, 320, 200), 1, 2, false);
+                w.title = 'Workspace test'; w.orderFrontRegardless;
+            }
+            """
+        for command in [["/usr/bin/osacompile", "-s", "-l", "JavaScript", "-o", other, "-e", script],
+                        ["/usr/bin/plutil", "-replace", "CFBundleIdentifier", "-string", "app.getsill.test.other", other + "/Contents/Info.plist"],
+                        ["/usr/bin/codesign", "-f", "-s", "-", other], ["/usr/bin/open", "-n", "-g", other]] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: command[0])
+            process.arguments = Array(command.dropFirst())
+            try process.run()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0, command[0])
+        }
+        defer { NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == "app.getsill.test.other" }.forEach { $0.terminate() } }
+
+        let host = try start(["--virtual-desktop"], realWindows: true, environment: ["SILL_TEST_VIRTUAL_DESKTOP": "1"])
+        let app = AppDelegate()
+        let client = app.client, windows = app.windows
+        client.picksDesktopItself = false
+        let status = StatusMenu(app: app)
+        func item(_ title: String, in menu: NSMenu) -> NSMenuItem? {
+            menu.items.lazy.compactMap { $0.title == title ? $0 : $0.submenu.flatMap { item(title, in: $0) } }.first
+        }
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { windows.closeAll(); client.disconnect() }
+        wait("the other app's window listed") { client.windows.contains { $0.title == "Workspace test" } }
+        defer { Workspace.save(nil, named: "Work", of: client.macName) }
+        let source = StreamSource.window(try XCTUnwrap(client.windows.first { $0.title == "Workspace test" }).id)
+        windows.openDesktop()
+        wait("the Virtual Desktop") { client.showsVirtualDesktop }
+        windows.open(source)
+        windows.flipTest(to: source)
+        wait("its stream") { client.active == source }
+        windows.window(of: source)?.setFrameOrigin(NSPoint(x: 420, y: 300))
+        let frame = windows.window(of: source)?.frame
+        // The name is asked on that window alone: the app goes on meanwhile.
+        windows.saveWorkspace()
+        let asked = try XCTUnwrap(windows.window(of: source)?.attachedSheet)
+        XCTAssertNil(NSApp.modalWindow)
+        (asked.initialFirstResponder as? NSTextField)?.stringValue = "Work"
+        windows.window(of: source)?.endSheet(asked, returnCode: .alertFirstButtonReturn)
+        wait("the name kept") { Workspace.all(of: client.macName)["Work"] != nil }
+        windows.window(of: source)?.close()
+        XCTAssertNil(windows.window(of: source))
+
+        let menu = NSMenu()
+        status.menuNeedsUpdate(menu)
+        let work = try XCTUnwrap(item("Work", in: menu))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(work.action), to: work.target, from: work))
+        wait("its window back") { windows.window(of: source) != nil }
+        RunLoop.main.run(until: Date().addingTimeInterval(4))
+        XCTAssertEqual(windows.window(of: source)?.frame, frame, "in its place")
+        XCTAssertEqual(windows.openSources.count, 2, "and the Desktop, once")
+    }
+
+    /// Get Files: what is picked on the other Mac arrives whole.
+    func testFilesPickedOnTheOtherMac() throws {
+        let file = directory.appendingPathComponent("Report.txt"), into = directory.appendingPathComponent("into")
+        let bytes = Data((0..<400_001).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try bytes.write(to: file)
+        try FileManager.default.createDirectory(at: into, withIntermediateDirectories: false)
+        let host = try start(["--pairing", "--remote"], environment: ["SILL_TEST_FILES_PICK": file.path, "SILL_TEST_FILES_LOG": "1"])
+        let (port, digits) = try code(of: host)
+        let client = StreamClient()
+        defer { client.disconnect() }
+        client.pairTyped(code: digits, address: "127.0.0.1:\(port)")
+        wait("files offered") { client.hostGivesFiles }
+        RunLoop.main.run(until: Date().addingTimeInterval(1))   // the list comes a moment before the host's file rules
+        client.getFiles(into: into)
+        wait("the file") { client.fileNote == "Received 1 file." }
+        XCTAssertEqual(try? Data(contentsOf: into.appendingPathComponent("Report.txt")), bytes, client.fileNote ?? "")
     }
 
     private static func local(_ port: UInt16) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!) }
