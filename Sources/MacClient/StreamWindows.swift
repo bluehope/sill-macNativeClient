@@ -275,8 +275,9 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             NSApp.activate()
         } else {
             window.orderFront(nil)
-            requestSideStreams()
         }
+        // The focus makes it the main stream. Behind another app no focus comes, and it is live beside the main one meanwhile.
+        requestSideStreams()
     }
 
     // MARK: Drops on a window shown beside the streamed one
