@@ -257,6 +257,8 @@ final class HostTests: XCTestCase {
         clear()
         for _ in 0..<10 { repaint(); RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
         XCTAssertEqual(count(ids[1]), 0, "the picked window is not also beside itself")
+        windows[1].setContentSize(NSSize(width: 320, height: 220))
+        wait("the picked window's new size", 1.5) { client.windows.first { $0.id == ids[1] }.map { $0.width == 320 } == true && client.videoSize.width == 320 }
         client.select(.desktop)
         wait("both beside the Desktop again") { repaint(); return count(ids[1]) > 5 }
 
