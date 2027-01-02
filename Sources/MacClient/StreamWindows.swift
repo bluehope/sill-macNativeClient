@@ -93,6 +93,14 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         input.sendViewportNow()
     }
 
+    /// What the picture shown now asks for while the link is behind (StreamPriority).
+    func priorityChanged() {
+        guard let showing else { return }
+        client.preferMotion = (showing == .desktop || display(of: showing) != nil) && StreamPriority.motion(StreamPriority.name(display(of: showing)))
+    }
+    /// The display whose picture has the stream, by StreamPriority's name; nil for a window's.
+    var displayShown: String? { showing.flatMap { $0 == .desktop || display(of: $0) != nil ? StreamPriority.name(display(of: $0)) : nil } }
+
     private func fixedSize(of source: StreamSource) -> CGSize? {
         display(of: source)?.id == DisplayInfo.virtualDesktop ? DesktopSize.current.points : nil
     }
@@ -651,6 +659,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         }
         showing = source
         placeNotice()
+        priorityChanged()
         input.fixedSize = fixedSize(of: source)
         if case .window = source, display(of: source) == nil { input.textScale = 1 } else { input.textScale = nil }
         if input.superview !== window.container {

@@ -179,6 +179,8 @@ public struct WindowList: Codable {
     public var sideStreams: Int?
     /// This host streams in the color a device asks for (`Viewport.color`): `VideoColor.generation`. Nil from every host before it.
     public var videoColors: Int?
+    /// This host puts frames before pixels for a device that asks (`Viewport.preferMotion`). Nil from every host before it.
+    public var streamPriority: Bool?
     /// This host makes the displays a Mac client adds (kind 203): `AddedDisplay.generation`. Nil from every host before it.
     public var addedDisplays: Int?
     /// True: this host sends the sound of the apps a device shows (kind 33) when it asks. Nil before 2026-10-12.
