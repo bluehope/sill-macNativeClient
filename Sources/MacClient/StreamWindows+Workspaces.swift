@@ -63,8 +63,17 @@ extension StreamWindows {
         Self.put(window { $0.added == slot }, placesComing.removeValue(forKey: slot))
     }
 
+    /// The window in front, for a question on it alone: a question for the whole app, left on another screen, holds every window.
+    var front: StreamWindow? {
+        NSApp.orderedWindows.lazy.compactMap { $0 as? StreamWindow }.first { self.window(of: $0.source) === $0 && !$0.isMiniaturized }
+    }
+
     /// Asks for a name and keeps what is open under it.
     func saveWorkspace() {
+        guard let window = front else { return }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        guard window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = "Save This Workspace"
         alert.informativeText = "The windows open now and their places. A name already used is replaced."
@@ -73,9 +82,10 @@ extension StreamWindows {
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
-        NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn, client.connected else { return }
-        let name = String(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
-        if !name.isEmpty { Workspace.save(workspaceNow(), named: name, of: client.macName) }
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard let self, answer == .alertFirstButtonReturn, self.client.connected else { return }
+            let name = String(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+            if !name.isEmpty { Workspace.save(self.workspaceNow(), named: name, of: self.client.macName) }
+        }
     }
 }
