@@ -83,18 +83,17 @@ import SwiftUI
     private var connection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(info.address.isEmpty ? Trial.macName : info.address)
+                Text(info.address.isEmpty ? Trial.macName : "\(info.address):\(String(Trial.port))")
                     .font(.system(.body, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Text(String(Trial.port)).foregroundStyle(.secondary).monospacedDigit()
                 if !info.address.isEmpty {
                     Button {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(info.address, forType: .string)
+                        NSPasteboard.general.setString("\(info.address):\(Trial.port)", forType: .string)
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline: .now()+1.5) { copied = false }
                     } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
-                    .help("주소만 복사").buttonStyle(.plain).accessibilityLabel("호스트 주소 복사")
+                    .help("포트를 포함한 주소 복사").buttonStyle(.plain).accessibilityLabel("호스트 주소 복사")
                 }
             }
             Divider()
