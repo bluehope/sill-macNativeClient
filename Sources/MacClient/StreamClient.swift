@@ -41,6 +41,9 @@ final class StreamClient: ObservableObject {
     var hostSideButtons: Bool { list?.sideButtons == true }
     /// Its list has no windows then, and they are there again after the unlock.
     var hostLocked: Bool { list?.locked == true }
+    var hostVideoColors: Bool { (list?.videoColors ?? 0) >= VideoColor.generation }
+    /// The color the picture came in, from its parameter sets. On the main thread.
+    @Published private(set) var videoColor: VideoColor?
     var hostInputSource: Bool { InputSource.macTakes(list?.inputSource) }
     var hostFileDrop: Bool { list?.fileDrop == true }
     var hostLiveDrag: Bool { list?.liveDrag == true }
@@ -189,7 +192,7 @@ final class StreamClient: ObservableObject {
         connectedAt = nil
         linkStats = nil
         list = nil
-        (hostVersion, hostSettings, hostClipboard, cursorShape, theirPointer, desktopDisplay) = (nil, nil, nil, nil, nil, nil)
+        (hostVersion, hostSettings, hostClipboard, cursorShape, theirPointer, desktopDisplay, videoColor) = (nil, nil, nil, nil, nil, nil, nil)
         (windows, apps, hostDisplays, hostBadges, thumbnails) = ([], [], [], [:], [:])
         (hostSideStreams, hostAudio, hostRebuildDesk, active, videoSize) = (0, false, false, .none, .zero)
         settle(menus.reset())
@@ -236,7 +239,11 @@ final class StreamClient: ObservableObject {
             }
         }
         switch header.kind {
-        case .parameterSets: if let sets = ParameterSets(encoded: data) { onParameterSets?(sets) }
+        case .parameterSets:
+            guard let sets = ParameterSets(encoded: data) else { return }
+            onParameterSets?(sets)
+            let color = VideoColor.inspect(sets)
+            main { if $0.videoColor != color { $0.videoColor = color } }
         case .frame: onFrame?(data, header.isKeyframe)
         case .sideParameterSets:
             if let (window, rest) = SideStreamRequest.unpack(data), let sets = ParameterSets(encoded: rest) { onSideParameterSets?(window, sets) }
@@ -297,7 +304,10 @@ final class StreamClient: ObservableObject {
         connectedAt = Date()
         status = "Connected to \(list.macName)"
         send(.fetchMenu, payload: Wire.encode(FetchMenu(token: nextMenuToken())))
-        if let lastViewport { send(.viewport, payload: Wire.encode(lastViewport)) }
+        if let viewport = lastViewport {
+            lastViewport = nil
+            sendViewport(viewport)
+        }
         if picksDesktopItself, list.active == .none { select(.desktop) }
     }
 
@@ -354,7 +364,29 @@ final class StreamClient: ObservableObject {
     func launch(bundleID: String) { send(.launchApp, payload: Wire.encode(LaunchApp(bundleID: bundleID))) }
     func pickDisplay(_ id: UInt32) { send(.pickDisplay, payload: Wire.encode(PickDisplay(display: id))) }
 
+    /// The color asked for: 4:4:4 keeps colored text as sharp as black text. Set to 4:2:0 for this run when this Mac cannot decode it.
+    static var wantedColor: VideoColor {
+        get { UserDefaults.standard.string(forKey: "SillClient.videoColor").flatMap(VideoColor.init) ?? .c444 }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "SillClient.videoColor") }
+    }
+    private var cannotDecode: Set<VideoColor> = []
+
+    func ask(for color: VideoColor) {
+        Self.wantedColor = color
+        cannotDecode.remove(color)
+        if let lastViewport { sendViewport(lastViewport) }
+    }
+
+    /// The picture's layer failed on a format this Mac has no decoder for.
+    func cannotDecode(_ color: VideoColor) {
+        guard color != .c420, cannotDecode.insert(color).inserted, let lastViewport else { return }
+        sendViewport(lastViewport)
+    }
+
     func sendViewport(_ viewport: Viewport) {
+        var viewport = viewport
+        let color = cannotDecode.contains(Self.wantedColor) ? .c420 : Self.wantedColor
+        viewport.color = hostVideoColors ? color.rawValue : nil
         guard viewport != lastViewport else { return }
         lastViewport = viewport
         send(.viewport, payload: Wire.encode(viewport))

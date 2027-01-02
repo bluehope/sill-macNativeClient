@@ -58,6 +58,7 @@ final class HEVCEncoder {
     private let bitrate: Int
     private let prioritizeSpeed: Bool
     let hdr: HDRChoice
+    let color: VideoColor
     private let room: Double
     /// Every second frame is one no later frame needs, so that a slower device can go without it (DevicePace): asked of the session now, while the
     /// devices' rates differ. Under `lock`.
@@ -157,7 +158,8 @@ final class HEVCEncoder {
     /// `hdr`: the curve of the 10-bit frames it is given (HDRPolicy.encoderProperties), and `room`, how many times white they
     /// can be; off: today's 8-bit ones.
     init(width: Int, height: Int, fps: Int, bitrate: Int, prioritizeSpeed: Bool, software: Bool = false,
-         quiet: Bool = false, hdr: HDRChoice = .off, room: Double = HDRPolicy.sillsSaid, layers: Bool = false) throws {
+         quiet: Bool = false, hdr: HDRChoice = .off, room: Double = HDRPolicy.sillsSaid, layers: Bool = false,
+         color: VideoColor = .c420) throws {
         self.width = width
         self.height = height
         self.software = software
@@ -166,6 +168,7 @@ final class HEVCEncoder {
         self.bitrate = bitrate
         self.prioritizeSpeed = prioritizeSpeed
         self.hdr = hdr
+        self.color = color
         self.room = room
         self.layers = layers
         // A hardware stream session at a high rate lets a second frame in beside the one being encoded
@@ -174,7 +177,7 @@ final class HEVCEncoder {
                                                                           stored: UserDefaults.standard.string(forKey: EncoderSecondPlace.key)))
         Self.serialLock.lock(); Self.lastSerial += 1; serial = Self.lastSerial; Self.serialLock.unlock()
         session = try Self.makeSession(width: width, height: height, fps: fps, bitrate: bitrate, prioritizeSpeed: prioritizeSpeed,
-                                       software: software, hdr: hdr, room: room, layers: layers)
+                                       software: software, hdr: hdr, room: room, layers: layers, color: color)
         if Self.refusesLayers(software: software) { self.layers = false }
         if !software, !quiet, Self.replacingSlowSessions { slowState = EncoderSlowState(now: CACurrentMediaTime()) }
 
@@ -208,10 +211,12 @@ final class HEVCEncoder {
     /// A session with this encoder's settings, ready for its first frame: the stream's first, and
     /// each one that replaces a session settled in the slow state.
     private static func makeSession(width: Int, height: Int, fps: Int, bitrate: Int, prioritizeSpeed: Bool,
-                                    software: Bool, hdr: HDRChoice, room: Double, layers: Bool) throws -> VTCompressionSession {
+                                    software: Bool, hdr: HDRChoice, room: Double, layers: Bool, color: VideoColor) throws -> VTCompressionSession {
         var s: VTCompressionSession?
         var spec: [CFString: Any] = [:]
         if software { spec[kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder] = false }
+        // Another color only from the hardware: the software encoder is far too slow for it.
+        if color != .c420 { spec[kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder] = true }
         let status = VTCompressionSessionCreate(
             allocator: nil, width: Int32(width), height: Int32(height),
             codecType: kCMVideoCodecType_HEVC, encoderSpecification: spec.isEmpty ? nil : spec as CFDictionary,
@@ -221,7 +226,15 @@ final class HEVCEncoder {
 
         func set(_ key: CFString, _ value: CFTypeRef) { VTSessionSetProperty(session, key: key, value: value) }
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
-        set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_HEVC_Main_AutoLevel)
+        let profile: CFString
+        switch color {
+        case .c420: profile = kVTProfileLevel_HEVC_Main_AutoLevel
+        case .c422: profile = kVTProfileLevel_HEVC_Main42210_AutoLevel
+        case .c444: profile = "HEVC_Main444_AutoLevel" as CFString
+        case .c444Ten: profile = "HEVC_Main44410_AutoLevel" as CFString
+        }
+        let took = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: profile)
+        if color != .c420, took != noErr { VTCompressionSessionInvalidate(session); throw EncoderError.create(took) }
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse)      // no B-frames
         // Keyframes are requested on demand (new client, dropped delta, source switch); this is
         // only a safety interval. Longer intervals cut the periodic IDR hitch; 4 s is the value
@@ -244,7 +257,8 @@ final class HEVCEncoder {
             if p.must { VTCompressionSessionInvalidate(session); throw EncoderError.create(status) }
         }
         if layers { askLayers(of: session, software: software) }
-        VTCompressionSessionPrepareToEncodeFrames(session)
+        let ready = VTCompressionSessionPrepareToEncodeFrames(session)
+        if color != .c420, ready != noErr { VTCompressionSessionInvalidate(session); throw EncoderError.create(ready) }
         return session
     }
 
@@ -607,10 +621,10 @@ final class HEVCEncoder {
     ///
     /// `forLayers`: made for the devices' rates alone (`setLayers`), so one that did not take them is let go and the stream stays as it is.
     private func makeReplacement(forLayers: Bool = false) {
-        let (w, h, fps, bitrate, speed, hdr, room, software) = (width, height, fps, bitrate, prioritizeSpeed, hdr, room, software)
+        let (w, h, fps, bitrate, speed, hdr, room, software, color) = (width, height, fps, bitrate, prioritizeSpeed, hdr, room, software, color)
         let layers = lock.withLock { self.layers }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let made = try? HEVCEncoder.makeSession(width: w, height: h, fps: fps, bitrate: bitrate, prioritizeSpeed: speed, software: software, hdr: hdr, room: room, layers: layers)
+            let made = try? HEVCEncoder.makeSession(width: w, height: h, fps: fps, bitrate: bitrate, prioritizeSpeed: speed, software: software, hdr: hdr, room: room, layers: layers, color: color)
             guard let self else { if let made { HEVCEncoder.retire(made) }; return }
             let refused = forLayers && layers && HEVCEncoder.refusesLayers(software: software)
             self.lock.lock()

@@ -28,6 +28,8 @@ final class SideStreams {
         var bitratePerFrame: Int
         var prioritizeSpeed: Bool
         var software: Bool
+        /// The main stream's, so every window has the same.
+        var color: VideoColor
     }
 
     private final class Stream {
@@ -106,7 +108,8 @@ final class SideStreams {
         }
         server.setSideWatchers(wanted.mapValues(\.watchers))
         for (id, stream) in streams {
-            if let want = wanted[id], pixels(want.window) == (stream.width, stream.height), want.fps == stream.fps { continue }
+            if let want = wanted[id], pixels(want.window) == (stream.width, stream.height), want.fps == stream.fps,
+               stream.encoder.color == now.color { continue }
             await stop(id)
         }
         for (id, want) in wanted where streams[id] == nil { await start(want.window, fps: want.fps, now) }
@@ -116,7 +119,7 @@ final class SideStreams {
         let id = window.windowID, (width, height) = pixels(window)
         do {
             let encoder = try HEVCEncoder(width: width, height: height, fps: fps, bitrate: max(2_000_000, now.bitratePerFrame * fps),
-                                          prioritizeSpeed: now.prioritizeSpeed, software: now.software, quiet: true)
+                                          prioritizeSpeed: now.prioritizeSpeed, software: now.software, quiet: true, color: now.color)
             let stream = Stream(width: width, height: height, fps: fps, encoder: encoder)
             encoder.onEncoded = { [server] data, _, sets, _ in server.sendSide(window: id, parameterSets: sets, frame: data) }
             encoder.onHung = { [weak self, weak stream] in
@@ -134,7 +137,7 @@ final class SideStreams {
             streams[id] = stream
             encoders.set(id, encoder)
             try await stream.capture.start(filter: SCContentFilter(desktopIndependentWindow: window), width: width, height: height, fps: fps,
-                                           showsCursor: false, of: .window(display: nil, sills: false), again: false)
+                                           showsCursor: false, color: now.color, of: .window(display: nil, sills: false), again: false)
             try stream.capture.commit()
             print("Side stream: window \(id) at \(width)×\(height), \(fps) fps")
         } catch {

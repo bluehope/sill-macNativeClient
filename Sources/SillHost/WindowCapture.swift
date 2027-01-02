@@ -70,8 +70,13 @@ final class WindowCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Returns once macOS has answered; the caller then calls `commit`, in the turn in which it takes the stream for running.
     func start(filter: SCContentFilter, width: Int, height: Int, fps: Int, displayHz: Double? = nil, sillsDisplay: Bool = false, showsCursor: Bool,
                sourceRect: CGRect? = nil, scaleWords: String? = nil, hdr: HDRChoice = .off,
-               of: CaptureAsk.Of, again: Bool) async throws {
+               color: VideoColor = .c420, of: CaptureAsk.Of, again: Bool) async throws {
         let config = HDRPolicy.captureConfiguration(hdr)
+        switch color {
+        case .c420: break
+        case .c444: config.pixelFormat = kCVPixelFormatType_32BGRA
+        case .c422, .c444Ten: config.pixelFormat = kCVPixelFormatType_444YpCbCr10BiPlanarFullRange
+        }
         config.width = width
         config.height = height
         config.minimumFrameInterval = CMTime(value: Int64((StreamRate.captureInterval(rate: fps, displayHz: displayHz, sills: sillsDisplay) * 1_000_000).rounded()),

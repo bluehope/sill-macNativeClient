@@ -280,12 +280,27 @@ package final class StreamCoordinator {
             pushNativeTouch()                       // and the touchscreen follows to the display shown
         }
     }
+    /// The color the stream should have: what every connected device asks for, when they ask for the same. 4:2:0 in HDR, on the
+    /// software encoder, and after this Mac's encoder refused the other.
+    private var wantedColor: VideoColor {
+        let asks = Set(connections.keys.map { viewports[$0]?.color.flatMap(VideoColor.init) ?? .c420 })
+        guard asks.count == 1, let color = asks.first, !refusedColors.contains(color), !useSoftwareEncoder, !config.hdr.isOn else { return .c420 }
+        return color
+    }
+    private var refusedColors: Set<VideoColor> = []
+
+    /// Starts what streams again when its color is no longer the one asked for. A switch under way is looked at after it.
+    private func followColor() async {
+        guard active != .none, !switching, !shuttingDown, !lockReading.locked, let encoder, encoder.color != wantedColor else { return }
+        await select(active)
+    }
+
     /// The windows streamed beside the one picked, for a device that asks (kind 29).
     private lazy var sideStreams = SideStreams(server: server, catalog: catalog, now: { [unowned self] in
         var main: UInt32?
         if case .window(let id) = active { main = id }
         return .init(allowed: !lockReading.locked, mainWindow: main, bitratePerFrame: bitrate / max(fps, 1),
-                     prioritizeSpeed: prioritizeSpeed, software: useSoftwareEncoder)
+                     prioritizeSpeed: prioritizeSpeed, software: useSoftwareEncoder, color: encoder?.color ?? .c420)
     }, pixels: { [unowned self] window in
         CaptureScale.windowSize(window.frame.size, knob: captureScale, displayScale: Self.displayScale(of: window))
     })
@@ -3257,6 +3272,7 @@ package final class StreamCoordinator {
             if restored { await catalog.refreshWindows() }
             await applyViewportToActiveWindow(retryStage: panelChanged)
             if flipWaited { await applyPending() }
+            await followColor()
         case .pairingWanted:
             // "Show your pairing code" (Pair This iPad…): only from a device near the Mac (the home
             // door, from loopback, this network or peer-to-peer Wi-Fi), once per 30 s per connection.
@@ -5411,9 +5427,21 @@ package final class StreamCoordinator {
         // The Virtual Desktop on its way to another rate: by the one it will have.
         let displayHz = source == .desktop && refresh.sills ? StreamRate.coming(rate: fps, now: refresh.hz, wanted: virtualDesktopRateWanted) : refresh.hz
         let shown = hdrShown(source) ?? HDRPolicy.Shown.none
-        let enc = try HEVCEncoder(width: width, height: height, fps: fps, bitrate: streamBitrate, prioritizeSpeed: prioritizeSpeed,
-                                  software: useSoftwareEncoder, hdr: hdr, room: shown.said,
-                                  layers: DevicePace.wantsLayers(asks: Array(clientFPS.values), stream: fps))
+        func makeEncoder(_ color: VideoColor) throws -> HEVCEncoder {
+            try HEVCEncoder(width: width, height: height, fps: fps, bitrate: streamBitrate, prioritizeSpeed: prioritizeSpeed,
+                            software: useSoftwareEncoder, hdr: hdr, room: shown.said,
+                            layers: DevicePace.wantsLayers(asks: Array(clientFPS.values), stream: fps), color: color)
+        }
+        let color = hdr.isOn ? .c420 : wantedColor
+        let enc: HEVCEncoder
+        do {
+            enc = try makeEncoder(color)
+        } catch {
+            guard color != .c420 else { throw error }
+            print("This Mac's hardware video encoder doesn’t take \(color.label) at \(width)×\(height): streaming in \(VideoColor.c420.label).")
+            refusedColors.insert(color)
+            enc = try makeEncoder(.c420)
+        }
         enc.onLayersRefused = { [weak self] in Task { @MainActor in self?.publishSettings() } }
         enc.onHung = { [weak self, weak enc] in
             Task { @MainActor in
@@ -5452,7 +5480,7 @@ package final class StreamCoordinator {
             capture.onFrame = { [testPicture] pixelBuffer, pts in if !testPicture.holds(pixelBuffer) { enc.encode(pixelBuffer, pts: pts) } }
             try await capture.start(filter: filter, width: width, height: height, fps: fps, displayHz: displayHz, sillsDisplay: refresh.sills,
                                     showsCursor: false, sourceRect: sourceRect,
-                                    scaleWords: CaptureScale.words(knob: captureScale, displayScale: displayScale), hdr: hdr,
+                                    scaleWords: CaptureScale.words(knob: captureScale, displayScale: displayScale), hdr: hdr, color: enc.color,
                                     of: captureOf(source, staged: sourceRect != nil && asItIs == nil), again: restartOf == source)
             // Nothing is awaited from here to `active`: a stop of the stream before this line fails the start, one after it
             // finds `active` set and is started again (CaptureStart, #646).
@@ -6249,6 +6277,7 @@ package final class StreamCoordinator {
     private func catalogPolled() {
         menusPolled()
         sideStreams.changed()
+        Task { await followColor() }
         // Another keyboard layout since the last list: the caps of a device's own keyboard follow it (KeyLegends).
         if !lockReading.locked, injector.keyLegends() != sentLegends { broadcastList() }
         // A swipe on the Mac left the app in its full screen, or came back to it, with no window of the list changed: what the
@@ -10209,6 +10238,8 @@ package final class StreamCoordinator {
         list.desktopByName = DesktopDisplays.byNameGeneration
         // And streams windows beside the picked one (SideStreams); none while locked (LockPolicy.list).
         list.sideStreams = SideStreams.maxWindows
+        // And in the color a device asks for (wantedColor).
+        list.videoColors = VideoColor.generation
         // And takes a mouse's middle and side buttons (AuxiliaryMouseButton).
         list.middleButton = true
         list.sideButtons = true

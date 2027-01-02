@@ -25,6 +25,10 @@ in the menu too.
 this Mac wakes up or changes networks. It then tries the Mac's addresses until it answers. Its windows stay meanwhile, their
 last picture dimmed, and take up their streams again. They also stay while the other Mac is locked.
 
+**The color is 4:4:4, 8 bits,** where the host's hardware encoder has it, so colored text is as sharp as black text. The menu
+has 4:2:0 and the two 10-bit ones too. The client asks in its viewport (`Viewport.color`), and the host streams what every
+connected device asks for, or 4:2:0 when they differ, in HDR, and where its encoder or the client's decoder refuses.
+
 **Off until the host has it again:** Dock menus, live drags, files dropped on a window, badges, the sound, and choosing a
 display by its ID. The client asks for each only when a host says it takes it.
 

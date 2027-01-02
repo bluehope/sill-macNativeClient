@@ -257,6 +257,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
                 NSApp.activate()
             }
         }
+        window.side.feed.onCannotDecode = { [weak self] color in self?.client.cannotDecode(color) }
         window.title = title(source)
         window.placeholder.image = thumbnail(source)
         if case .window(let id) = source {

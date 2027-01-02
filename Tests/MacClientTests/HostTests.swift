@@ -169,6 +169,27 @@ final class HostTests: XCTestCase {
         print("viewer test: the virtual desktop", host.output.components(separatedBy: "\n").filter { $0.contains("irtual") }.joined(separator: " | "))
     }
 
+    /// The stream comes in the color asked for, from this Mac's hardware encoder, and changes with it.
+    @MainActor
+    func testTheColorAskedFor() throws {
+        guard ProcessInfo.processInfo.environment["SILL_VIEWER_TEST_COLOR"] == "1" else { throw XCTSkip("Set SILL_VIEWER_TEST_COLOR=1 on a Mac with a 4:4:4 encoder") }
+        let saved = UserDefaults.standard.object(forKey: "SillClient.videoColor")
+        defer { UserDefaults.standard.set(saved, forKey: "SillClient.videoColor") }
+        UserDefaults.standard.removeObject(forKey: "SillClient.videoColor")
+        let host = try start(environment: ["SILL_TEST_SOFTWARE_ENCODER": "0"])
+        let client = StreamClient()
+        client.picksDesktopItself = false
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { client.disconnect() }
+        wait("connected") { client.connected }
+        client.sendViewport(Viewport(width: 480, height: 300, scale: nil, fps: 60))
+        client.select(.desktop)
+        for color in [VideoColor.c444, .c420, .c444Ten, .c422] {
+            client.ask(for: color)
+            wait(color.label) { client.videoColor == color }
+        }
+    }
+
     /// Two small windows of this test's own, streamed beside the Desktop. It reads the real screen, so it asks first.
     @MainActor
     func testWindowsBesideThePickedOne() throws {

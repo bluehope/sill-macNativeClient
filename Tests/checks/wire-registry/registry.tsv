@@ -128,6 +128,7 @@ number	TextFocus.placesGeneration	2	claimed	#774 ios-suggestions
 number	TrackpadGesture.generation	1	0.4.0	main	
 number	UnlockTyping.followsGeneration	2	main	main	
 number	UnlockTyping.generation	2	main	main	
+number	VideoColor.generation	1	claimed	mac-client-color	
 field	AppDates.dates	[String: Double]	main	main	skipped
 field	AppDates.of	String	main	main	skipped
 field	AppDates.system	[String]?	main	main	skipped
@@ -627,6 +628,7 @@ field	Viewport.room	ViewportRoom?	0.7.0	main	skipped
 field	Viewport.scale	Double?	0.3.0	main	floor
 field	Viewport.screen	ViewportScreen?	0.7.0	main	skipped
 field	Viewport.width	Double	0.3.0	main	floor
+field	Viewport.color	String?	claimed	mac-client-color	gated: list.videoColors
 field	ViewportRoom.height	Double	0.7.0	main	skipped
 field	ViewportRoom.width	Double	0.7.0	main	skipped
 field	ViewportScreen.hz	Int?	main	main	skipped
@@ -705,6 +707,7 @@ field	WindowList.stats	Int?	main	main	skipped
 field	WindowList.sync	Int?	main	main	skipped
 field	WindowList.textFocus	Int?	main	main	skipped
 field	WindowList.unlockTyping	Int?	main	main	skipped
+field	WindowList.videoColors	Int?	claimed	mac-client-color	skipped
 field	WindowList.windowInput	Bool?	claimed	#66 mac-client	skipped
 field	WindowList.windows	[WindowInfo]	0.3.0	main	floor
 case	InputEvent.inputSource	(language: String?)	main	main	gated: list.inputSource
@@ -759,6 +762,10 @@ case	UnlockTyping.Result.untypable		main	main	born with its enum
 case	WindowCommand.Action.close		0.3.0	main	floor
 case	WindowCommand.Action.fullScreen		0.3.0	main	floor
 case	WindowCommand.Action.minimize		0.3.0	main	floor
+case	VideoColor.c420	"420-8"	claimed	mac-client-color	gated: list.videoColors
+case	VideoColor.c422	"422-10"	claimed	mac-client-color	gated: list.videoColors
+case	VideoColor.c444	"444-8"	claimed	mac-client-color	gated: list.videoColors
+case	VideoColor.c444Ten	"444-10"	claimed	mac-client-color	gated: list.videoColors
 key	Sill.appsKeyboard	HardwareKeyboardPolicy.swift, HostSettingsPanel.swift	main	main	
 key	Sill.appsSort	AppsList.swift, StreamScreen.swift	main	main	
 key	Sill.arrowKeys	HostSettingsPanel.swift, PhoneKeyRow.swift, PortraitStreamScreen.swift	0.7.0	main	
@@ -950,6 +957,7 @@ mackey	SillClient.playSound	AudioPlayer.swift	claimed	#66 mac-client
 mackey	SillClient.savedMacs	SavedMacs.swift	claimed	mac-client-link	
 mackey	SillClient.shareClipboard	ClipboardSync.swift	claimed	#66 mac-client	
 mackey	SillClient.startOnVirtualDesktop	StreamClient.swift	claimed	mac-client-virtual-desktop	
+mackey	SillClient.videoColor	StreamClient.swift	claimed	mac-client-color	
 mackey	syncFolder	HostSettings.swift	main	main	
 mackey	terminalPairing	HostSettings.swift	main	main	
 mackey	unlockByDevices	HostSettings.swift	main	main	

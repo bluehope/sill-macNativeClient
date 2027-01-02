@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import QuartzCore
+import VideoToolbox
 import StreamProtocol
 
 /// The stream's decoding, for every window of the Mac client: the host's
@@ -14,6 +15,8 @@ final class HEVCSampleFeed {
     let layer: AVSampleBufferDisplayLayer
     /// The streamed frame's pixel size, on main, whenever new parameter sets arrive.
     var onVideoSize: ((CGSize) -> Void)?
+    /// This Mac has no decoder for the stream's color, on main (`StreamClient.cannotDecode`).
+    var onCannotDecode: ((VideoColor) -> Void)?
     /// The session ended (`clear`), on main: the frame size is zero again.
     var onCleared: (() -> Void)?
 
@@ -86,6 +89,17 @@ final class HEVCSampleFeed {
         layer.flushAndRemoveImage()
     }
 
+    /// A format this Mac has no decoder for, which AVFoundation may wrap in another error. Never a busy decoder or a bad frame.
+    private static func isUnsupported(_ error: NSError?) -> Bool {
+        var next = error
+        while let e = next {
+            if e.domain == AVFoundationErrorDomain, [AVError.formatUnsupported.rawValue, AVError.decoderNotFound.rawValue].contains(e.code) { return true }
+            if e.domain == NSOSStatusErrorDomain, e.code == Int(kVTVideoDecoderUnsupportedDataFormatErr) { return true }
+            next = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
     /// Session over: drop the picture and forget the format so the next Mac starts clean.
     func clear() {
         formatDescription = nil
@@ -129,6 +143,10 @@ final class HEVCSampleFeed {
 
         if layer.status == .failed {
             print("display layer failed: \(String(describing: layer.error))")
+            if Self.isUnsupported(layer.error as NSError?), let sets = lastParameterSets.flatMap({ ParameterSets(encoded: $0) }),
+               let color = VideoColor.inspect(sets) {
+                DispatchQueue.main.async { [weak self] in self?.onCannotDecode?(color) }
+            }
             layer.flush()
             waitingForKeyframe = true
             return
