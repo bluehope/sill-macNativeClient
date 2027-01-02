@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sill Host Preview (Sources/SillTrialHost): .build/Sill Host Preview.app, a menu bar Host to try this branch beside Sill.app.
-# It has its own bundle ID, port and keychain items, and it is signed ad hoc unless
+# It has its own bundle ID, port and identity, and it is signed ad hoc unless
 # SILL_SIGN_IDENTITY names an identity: then macOS asks for its privacy grants again after every build.
 set -euo pipefail
 cd "$(dirname "$0")/.."

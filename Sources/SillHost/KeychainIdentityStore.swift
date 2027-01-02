@@ -66,10 +66,9 @@ import Security
 /// (the same posture as the iOS device key, WhenUnlockedThisDeviceOnly). The legacy store keeps the
 /// login keychain's own default, as it always did.
 package final class KeychainIdentityStore: IdentityStore {
-    /// The items' service, which the key's tag begins with: Sill.app's, or another's that keeps an identity of its own.
-    let service: String
-    private var keyTag: Data { Data("\(service).host-key".utf8) }
+    static let keyTag = Data("me.saffer.sill.remote.host-key".utf8)
     static let label = "Sill Remote Access"
+    static let service = "me.saffer.sill.remote"
     static let recognitionAccount = "recognition-key"
     static let pairedAccount = "paired-devices"
     static let requirePairingAccount = "require-pairing"
@@ -82,7 +81,7 @@ package final class KeychainIdentityStore: IdentityStore {
     private var dataProtection: Bool { accessGroup != nil }
 
     /// `accessGroup` nil is the legacy login keychain; a group name is the data-protection keychain.
-    package init(accessGroup: String? = nil, service: String = "me.saffer.sill.remote") { self.accessGroup = accessGroup; self.service = service }
+    package init(accessGroup: String? = nil) { self.accessGroup = accessGroup }
 
     package var summary: String {
         guard let accessGroup else { return "in the login keychain" }
@@ -107,7 +106,7 @@ package final class KeychainIdentityStore: IdentityStore {
     package func loadOrCreateKey() throws -> SecKey {
         var query: [String: Any] = [
             kSecClass as String: kSecClassKey,
-            kSecAttrApplicationTag as String: keyTag,
+            kSecAttrApplicationTag as String: Self.keyTag,
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
             kSecMatchLimit as String: kSecMatchLimitOne,
@@ -129,7 +128,7 @@ package final class KeychainIdentityStore: IdentityStore {
             kSecAttrKeySizeInBits as String: 256,
             kSecPrivateKeyAttrs as String: [
                 kSecAttrIsPermanent as String: true,
-                kSecAttrApplicationTag as String: keyTag,
+                kSecAttrApplicationTag as String: Self.keyTag,
                 kSecAttrLabel as String: Self.label,
             ] as [String: Any],
         ]
@@ -225,7 +224,7 @@ package final class KeychainIdentityStore: IdentityStore {
     private func read(_ account: String) throws -> Data? {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: Self.service,
             kSecAttrAccount as String: account,
             kSecMatchLimit as String: kSecMatchLimitOne,
             kSecReturnData as String: true,
@@ -243,7 +242,7 @@ package final class KeychainIdentityStore: IdentityStore {
     private func write(_ data: Data, account: String, label: String) throws {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: Self.service,
             kSecAttrAccount as String: account,
         ]
         query.merge(scope()) { _, new in new }

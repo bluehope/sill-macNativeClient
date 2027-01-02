@@ -30,7 +30,11 @@ import StreamProtocol
         config.sendAudio = true
         config.shareFiles = true
         config.shortcutsByDevices = false
-        let remote = RemoteAccess(store: KeychainIdentityStore(service: Trial.keychainService))
+        guard let store = try? FileIdentityStore(directory: Trial.identityFolder) else {
+            channel.send(Snapshot(message: "Host 초기화 실패", warning: "페어링 정보를 저장할 폴더를 열 수 없습니다."))
+            return
+        }
+        let remote = RemoteAccess(store: store)
         remote.logsPairingWindows = false
         remote.userWindowsOpenRemoteDoor = true
         remote.onPairingOffer = { [weak self] value in

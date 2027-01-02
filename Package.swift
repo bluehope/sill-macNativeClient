@@ -12,7 +12,7 @@ let package = Package(
         // The CLI keeps the product name SillHost, so `swift run -c release SillHost …` and
         // .build/release/SillHost are what they always were.
         .executable(name: "SillHost", targets: ["SillHostCLI"]),
-        // A Host to try beside Sill.app, with a port, a name and keychain items of its own (Scripts/make-trial-host.sh).
+        // A Host to try beside Sill.app, with a port, a name and an identity of its own (Scripts/make-trial-host.sh).
         .executable(name: "SillTrialHost", targets: ["SillTrialHost"]),
         // Sill.app's executable. Scripts/make-app.sh wraps it into the bundle and signs it.
         .executable(name: "SillMenuBar", targets: ["SillMenuBar"]),
