@@ -53,6 +53,20 @@ from a version that ran between two Macs, and not yet run in this form.
 
 **A password typed fast at the lock screen keeps its letters** (`LoginKeyGate`).
 
+**From the viewer in daily use before this one,** merged as it was where it could be:
+
+- The other Mac's lock is said over its picture (`SessionNotice`).
+- Refresh Picture starts the captures again on the other Mac (kind 42, #66's).
+- The Virtual Desktop at its window's size, or at 4K or 5K whatever the window (`DesktopSize`).
+- The shortcut for the input source: this Mac's own, ⌃Space, ⌃⌥Space or none.
+- Workspaces: the windows and added displays open now, under a name, opened again in their places. Titles are kept as hashes.
+- Priority, for each display: while the link is behind, the resolution stays, or the picture gets smaller to keep moving
+  (`Viewport.preferMotion`, `MacStreamRate`, `LinkPressure`). The display never changes for it.
+- An added display at its window's size, and a small window to manage the added displays.
+- The clipboard's parts: copies made here, copies made there, images, and its text once by hand.
+
+Each is a file of the client's own, or nearly. In the host they took about 40 lines.
+
 **Left out on purpose:** frame acknowledgements, a lossless patch over still text, and a tile cache. They were tried between
 two Macs. They were off in the version in daily use, because scrolling answered later with them in the usual case.
 
@@ -79,5 +93,5 @@ SILL_CLIENT_ID=org.example.sill-trial SILL_CLIENT_NAME="Sill Trial" Scripts/make
 Checks: `SILL_VIEWER_TEST_HOST="$PWD/.build/debug/SillHost" swift test --filter MacClientTests` after
 `swift build --product SillHost`. Run between two Macs on 2027-01-02: pairing and a reconnect, one
 window for the Desktop, its display following the window at Retina up to 3942 × 2198 pixels, and short text over the clipboard both ways.
-Not yet tried there: several windows, added displays, the input source, a lost connection, the lock screen, sound, and the trackpad. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
+Not yet tried there: the list above, several windows, added displays, the input source, a lost connection, the lock screen, sound, and the trackpad. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
 captures two small windows of its own, so it needs Screen Recording.
