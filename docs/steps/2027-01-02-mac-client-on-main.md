@@ -45,8 +45,7 @@ at the other Mac picks. #66's live drags between the two Macs are not back.
 **Each display in a window of its own, and displays added.** The host lists the Desktop's stops with their IDs, as #66's did, and
 the client shows each in a window: the focused one is the Desktop, the others stream beside it. Its menu can also add up to six
 displays to the other Mac, each at Retina and its own size (5120 × 2880, 3840 × 2160, 2560 × 1440, or a window's), change one's
-size in place, and remove it. They go 30 s after the client left. Only Sill.app makes them, not the command-line host. Written
-from a version that ran between two Macs, and not yet run in this form.
+size in place, and remove it. They go 30 s after the client left. Only Sill.app makes them, not the command-line host.
 
 **A window's size follows both ways.** One resized on the other Mac resizes here, within about 0.2 s for the picked window
 (`SettledWindowSize`), and the other way as before.
@@ -60,6 +59,7 @@ from a version that ran between two Macs, and not yet run in this form.
 - The Virtual Desktop at its window's size, or at 4K or 5K whatever the window (`DesktopSize`).
 - The shortcut for the input source: this Mac's own, ⌃Space, ⌃⌥Space or none.
 - Workspaces: the windows and added displays open now, under a name, opened again in their places. Titles are kept as hashes.
+  The name, and the folder for Get Files, are asked on the window in front, never for the whole app.
 - Priority, for each display: while the link is behind, the resolution stays, or the picture gets smaller to keep moving
   (`Viewport.preferMotion`, `MacStreamRate`, `LinkPressure`). The display never changes for it.
 - An added display at its window's size, and a small window to manage the added displays.
@@ -92,6 +92,8 @@ SILL_CLIENT_ID=org.example.sill-trial SILL_CLIENT_NAME="Sill Trial" Scripts/make
 
 Checks: `SILL_VIEWER_TEST_HOST="$PWD/.build/debug/SillHost" swift test --filter MacClientTests` after
 `swift build --product SillHost`. Run between two Macs on 2027-01-02: pairing and a reconnect, one
-window for the Desktop, its display following the window at Retina up to 3942 × 2198 pixels, and short text over the clipboard both ways.
-Not yet tried there: the list above, several windows, added displays, the input source, a lost connection, the lock screen, sound, and the trackpad. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
+window for the Desktop, its display following the window at Retina up to 5120 × 2820 pixels, short text over the clipboard both ways, an app's window and an
+added display beside the Desktop, a workspace opened again in its place, a file from Get Files with the same checksum, and the
+client back by itself about 4 s after its host started again. Not yet tried there: the input source, a changed network, the lock
+screen, sound, the middle button and the trackpad's pinch. `SILL_VIEWER_TEST_WINDOWS=1` adds the test of several live windows. It
 captures two small windows of its own, so it needs Screen Recording.
