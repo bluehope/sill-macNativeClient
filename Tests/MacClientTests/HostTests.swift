@@ -147,6 +147,28 @@ final class HostTests: XCTestCase {
         wait("the Desktop again") { client.active == .desktop }
     }
 
+    /// A session starts with the Virtual Desktop in a window of its own, at the window's size, with the controls over it.
+    @MainActor
+    func testASessionStartsWithTheDesktopAtItsWindowsSize() throws {
+        guard ProcessInfo.processInfo.environment["SILL_VIEWER_TEST_WINDOWS"] == "1" else { throw XCTSkip("Set SILL_VIEWER_TEST_WINDOWS=1: it opens a window") }
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let host = try start(["--virtual-desktop"], environment: ["SILL_TEST_VIRTUAL_DESKTOP": "1"])
+        let client = StreamClient()
+        client.picksDesktopItself = false
+        let windows = StreamWindows(client: client)
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { windows.closeAll(); client.disconnect() }
+        wait("connected") { client.connected }
+        windows.openDesktop()
+        let source = StreamSource.window(DesktopWindow.id(display: DisplayInfo.virtualDesktop))
+        wait("the Virtual Desktop", 6) { client.showsVirtualDesktop }
+        XCTAssertEqual(windows.openSources, [source])
+        let window = try XCTUnwrap(NSApp.windows.compactMap { $0 as? StreamWindow }.first { $0.source == source && $0.isVisible })
+        let size = window.container.bounds.size
+        wait("its size") { abs(client.videoSize.width - size.width) <= 2 && abs(client.videoSize.height - size.height) <= 2 }
+        XCTAssertTrue(window.container.subviews.last is ControlBar)
+    }
+
     /// The Virtual Desktop has the size of the window here, and follows it. The host only says that it makes the display.
     @MainActor
     func testTheVirtualDesktopFollowsTheWindow() throws {

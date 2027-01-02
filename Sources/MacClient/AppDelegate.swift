@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let client = StreamClient()
     private(set) lazy var windows = StreamWindows(client: client)
     private(set) lazy var mainMenu = MainMenu(client: client)
-    private var status: StatusMenu?
+    private(set) var status: StatusMenu?
     private var clipboardSync: ClipboardSync?
     let audio = AudioPlayer()
     private var connectWindow: NSWindow?
@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let mac = client.session?.macID { UserDefaults.standard.set(mac, forKey: Self.lastMacKey) }
             connectWindow?.orderOut(nil)
             windows.resume()
+            windows.openDesktop()
             // The session starts empty: the windows open last time with this Mac come back
             // (StreamWindows), and with none the status item's menu opens so one can be picked. From
             // a run-loop timer, never a main-queue block (the modal-loop rule): the menu's tracking
