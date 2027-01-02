@@ -50,8 +50,15 @@ final class StreamClient: ObservableObject {
     /// The Desktop's stops on the other Mac (its displays, and the Virtual Desktop after them).
     var hostDesktopStops: Int { list?.desktopDisplays ?? 1 }
     /// The Virtual Desktop can be shown: the host makes it the size of the window here and follows it (kind 9).
-    var hostVirtualDesktop: Bool { list?.desktopVirtual != nil && (list?.desktopByName ?? 0) >= DesktopDisplays.byNameGeneration }
-    var showsVirtualDesktop: Bool { active == .desktop && list?.desktopVirtual != nil && list?.desktopVirtual == list?.desktopDisplay }
+    /// On a Mac with no screen it is the only display, and no stop to step to.
+    var hostVirtualDesktop: Bool {
+        guard (list?.desktopByName ?? 0) >= DesktopDisplays.byNameGeneration else { return false }
+        return list?.desktopVirtual != nil || hostDisplays.contains { $0.id == DisplayInfo.virtualDesktop }
+    }
+    var showsVirtualDesktop: Bool {
+        guard active == .desktop, hostVirtualDesktop else { return false }
+        return desktopDisplay == DisplayInfo.virtualDesktop || (list?.desktopVirtual != nil && list?.desktopVirtual == list?.desktopDisplay)
+    }
 
     // The picture, on the network queue
     let displayView = HEVCDisplayView()

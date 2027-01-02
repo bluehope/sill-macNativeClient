@@ -533,7 +533,22 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         input.flushHeld()
         if open[active] == nil { open(active) }
         attach(to: active)
+        closeOldDesktop()
         requestSideStreams()
+    }
+
+    /// One window for the Desktop. The other Mac lists its displays, or none (one with no screen and its Virtual Desktop
+    /// switched off): the window from before such a change goes once the one for the Desktop now is open.
+    private func closeOldDesktop() {
+        let desktop = local(.desktop)
+        guard open[desktop] != nil else { return }
+        if desktop != .desktop {
+            open[.desktop]?.close()
+        } else if client.hostDisplays.isEmpty {
+            for (source, window) in open {
+                if case .window(let id) = source, DesktopWindow.display(of: id) != nil { window.close() }
+            }
+        }
     }
 
     /// A window the host no longer lists has closed there (a moment's absence is the host's to wait
@@ -562,6 +577,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         for app in dockLaunches { launchFromDock(app) }
         for w in list { appOf[w.id] = w.bundleID }
         defer { syncDock() }
+        closeOldDesktop()
         for (source, window) in open {
             guard case .window(let id) = source else { continue }
             if DesktopWindow.display(of: id) != nil {

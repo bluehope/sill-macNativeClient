@@ -199,6 +199,26 @@ final class HostTests: XCTestCase {
         print("viewer test: the virtual desktop", host.output.components(separatedBy: "\n").filter { $0.contains("irtual") }.joined(separator: " | "))
     }
 
+    /// A Mac with no screen: Sill's display is its only one, and follows the window here too.
+    @MainActor
+    func testTheOnlyDisplayFollowsTheWindow() throws {
+        let displays = directory.appendingPathComponent("displays.txt")
+        try "standin".write(to: displays, atomically: true, encoding: .utf8)
+        let host = try start(["--virtual-desktop"], environment: ["SILL_TEST_HEADLESS": displays.path, "SILL_TEST_DISPLAYS": ""])
+        let client = StreamClient()
+        client.picksDesktopItself = false
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { client.disconnect() }
+        wait("connected") { client.connected }
+        let screen = ViewportScreen(pixelWidth: 2880, pixelHeight: 5120, scale: 2, phone: false, hz: 60)
+        client.sendViewport(Viewport(width: 1600, height: 1000, scale: nil, fps: 60, screen: screen))
+        client.select(.desktop)
+        wait("its display") { host.output.contains("created 1600×1000 pt @2×") }
+        client.sendViewport(Viewport(width: 2560, height: 1440, scale: nil, fps: 60, screen: screen))
+        wait("5K in place") { host.output.contains("followed in place") }
+        print("viewer test: the only display", host.output.components(separatedBy: "\n").filter { $0.contains("isplay") || $0.contains("irtual") }.joined(separator: " | "))
+    }
+
     /// The stream comes in the color asked for, from this Mac's hardware encoder, and changes with it.
     @MainActor
     func testTheColorAskedFor() throws {
