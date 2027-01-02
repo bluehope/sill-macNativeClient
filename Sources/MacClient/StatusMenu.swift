@@ -184,6 +184,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             return item
         }
         menu.addItem(submenu("Resolution", resolution, subtitle: s.captureScale == 2 ? "Retina" : "Standard"))
+        if client.hostVideoColors {
+            let colors = VideoColor.allCases.map { color -> NSMenuItem in
+                let item = action(color.label) { [weak self] in self?.client.ask(for: color) }
+                item.state = StreamClient.wantedColor == color ? .on : .off
+                return item
+            }
+            menu.addItem(submenu("Color", colors, subtitle: client.videoColor?.label))   // what comes, which may not be what is asked
+        }
         let rates = SettingsChoices.maxFPS.map { fps -> NSMenuItem in
             let item = action("Up to \(fps) fps") { [weak self] in self?.client.changeSettings(HostSettingsChange(maxFPS: fps)) }
             item.state = s.maxFPS == fps ? .on : .off

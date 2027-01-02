@@ -35,6 +35,9 @@ public struct Viewport: Codable, Hashable {
     /// (the 800-point floor). An older host skips the key; a host never refuses a viewport for it (`ViewportBounds.screen`
     /// takes one within its bounds, else none), and a device holds it (`held`).
     public var screen: ViewportScreen?
+    /// The color this device asks for, a `VideoColor`'s raw value (Mac client). Nil: 4:2:0, as every device before it. Sent
+    /// only to a host whose window list says `videoColors`. A name the host does not know is none. Set after the initializer.
+    public var color: String?
 
     public init(width: Double, height: Double, scale: Double?, localCursor: Bool? = nil, fps: Int? = nil,
                 room: ViewportRoom? = nil, screen: ViewportScreen? = nil) {
