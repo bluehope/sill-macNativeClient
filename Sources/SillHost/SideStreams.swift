@@ -15,7 +15,7 @@ import StreamProtocol
 /// is locked. Main actor.
 @MainActor
 final class SideStreams {
-    /// At most this many at once, the first asked first.
+    /// At most this many at once, windows and displays, the first asked first.
     static let maxWindows = 6
     private static let retryAfter: TimeInterval = 10
 
@@ -24,6 +24,8 @@ final class SideStreams {
         /// False while this Mac is locked: nothing streams beside the main one.
         var allowed: Bool
         var mainWindow: UInt32?
+        /// The display the Desktop streams, by the ID a device knows it by.
+        var mainDisplay: UInt32?
         /// The main stream's bitrate for each of its frames a second.
         var bitratePerFrame: Int
         var prioritizeSpeed: Bool
@@ -42,10 +44,15 @@ final class SideStreams {
     }
 
     private let server: StreamServer
-    private let catalog: WindowCatalog
     private let now: () -> Now
-    /// The pixels a window's capture would have now.
-    private let pixels: (SCWindow) -> (width: Int, height: Int)
+    /// What one asked for shows, and the pixels its capture would have now: a window's, or one of the Desktop's other displays'
+    /// (DesktopWindow). Nil for one that is not there.
+    private let source: (UInt32) -> Source?
+    struct Source {
+        var filter: SCContentFilter
+        var width: Int, height: Int
+        var of: CaptureAsk.Of
+    }
 
     private var asked: [ObjectIdentifier: (connection: NWConnection, windows: [UInt32], fps: Int)] = [:]
     private var streams: [UInt32: Stream] = [:]
@@ -56,8 +63,8 @@ final class SideStreams {
     /// The encoders by window, for the server's keyframe requests on its network queue.
     private let encoders = Encoders()
 
-    init(server: StreamServer, catalog: WindowCatalog, now: @escaping () -> Now, pixels: @escaping (SCWindow) -> (width: Int, height: Int)) {
-        (self.server, self.catalog, self.now, self.pixels) = (server, catalog, now, pixels)
+    init(server: StreamServer, now: @escaping () -> Now, source: @escaping (UInt32) -> Source?) {
+        (self.server, self.now, self.source) = (server, now, source)
         server.onSideKeyframeNeeded = { [encoders] window in encoders.get(window)?.requestKeyframe() }
     }
 
@@ -101,27 +108,27 @@ final class SideStreams {
         if let main = now.mainWindow { stoppedByPerson.remove(main) }
         failedAt = failedAt.filter { time - $0.value < Self.retryAfter }
 
-        var wanted: [UInt32: (window: SCWindow, fps: Int, watchers: [NWConnection])] = [:]
+        var wanted: [UInt32: (source: Source, fps: Int, watchers: [NWConnection])] = [:]
         for device in now.allowed ? Array(asked.values) : [] {
-            for id in device.windows where id != now.mainWindow && failedAt[id] == nil && !stoppedByPerson.contains(id) {
+            for id in device.windows where id != now.mainWindow && id != now.mainDisplay.map(DesktopWindow.id) && failedAt[id] == nil && !stoppedByPerson.contains(id) {
                 if let known = wanted[id] {
-                    wanted[id] = (known.window, max(known.fps, device.fps), known.watchers + [device.connection])
-                } else if wanted.count < Self.maxWindows, let window = catalog.window(id: id), window.frame.width >= 32, window.frame.height >= 32 {
-                    wanted[id] = (window, device.fps, [device.connection])
+                    wanted[id] = (known.source, max(known.fps, device.fps), known.watchers + [device.connection])
+                } else if wanted.count < Self.maxWindows, let source = source(id) {
+                    wanted[id] = (source, device.fps, [device.connection])
                 }
             }
         }
         server.setSideWatchers(wanted.mapValues(\.watchers))
         for (id, stream) in streams {
-            if let want = wanted[id], pixels(want.window) == (stream.width, stream.height), want.fps == stream.fps,
+            if let want = wanted[id], want.source.width == stream.width, want.source.height == stream.height, want.fps == stream.fps,
                stream.encoder.color == now.color { continue }
             await stop(id)
         }
-        for (id, want) in wanted where streams[id] == nil { await start(want.window, fps: want.fps, now) }
+        for (id, want) in wanted where streams[id] == nil { await start(id, want.source, fps: want.fps, now) }
     }
 
-    private func start(_ window: SCWindow, fps: Int, _ now: Now) async {
-        let id = window.windowID, (width, height) = pixels(window)
+    private func start(_ id: UInt32, _ source: Source, fps: Int, _ now: Now) async {
+        let (width, height) = (source.width, source.height)
         do {
             let encoder = try HEVCEncoder(width: width, height: height, fps: fps, bitrate: max(2_000_000, now.bitratePerFrame * fps),
                                           prioritizeSpeed: now.prioritizeSpeed, software: now.software, quiet: true, color: now.color)
@@ -141,10 +148,10 @@ final class SideStreams {
             }
             streams[id] = stream
             encoders.set(id, encoder)
-            try await stream.capture.start(filter: SCContentFilter(desktopIndependentWindow: window), width: width, height: height, fps: fps,
-                                           showsCursor: false, color: now.color, of: .window(display: nil, sills: false), again: false)
+            try await stream.capture.start(filter: source.filter, width: width, height: height, fps: fps,
+                                           showsCursor: false, color: now.color, of: source.of, again: false)
             try stream.capture.commit()
-            print("Side stream: window \(id) at \(width)×\(height), \(fps) fps")
+            print("Side stream: \(DesktopWindow.display(of: id).map { "display \($0)" } ?? "window \(id)") at \(width)×\(height), \(fps) fps")
         } catch {
             await failed(id, streams[id], "it did not start: \(error.localizedDescription)")
         }

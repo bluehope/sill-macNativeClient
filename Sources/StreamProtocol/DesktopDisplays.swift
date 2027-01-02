@@ -85,6 +85,9 @@ public enum DesktopDisplays {
         /// docs/virtual-desktop-plan.md §7): no screen of the Mac's. It is a stop only as the Virtual Desktop, by its role
         /// (`candidates`' `virtualDesktop`).
         case sillDesktop
+        /// A display a Mac client added (AddedDisplays): a stop, but no screen of the Mac's, so every rule that counts the
+        /// Mac's screens leaves it out.
+        case added
         /// macOS's own 1x stand-in for a Mac with no screen (vendor 'unkn', model 'virt', seen on macOS 27, PR #200): no
         /// screen shows it.
         case standIn
@@ -95,6 +98,7 @@ public enum DesktopDisplays {
     public static let sillVendor: UInt32 = 0x5111
     public static let stageProduct: UInt32 = 0x0001
     public static let desktopProduct: UInt32 = 0x0002
+    public static let addedProduct: UInt32 = 0x7479
     /// What CoreGraphics reads of a display ID with no monitor behind it (a display that has gone): vendor and model.
     public static let noMonitor: UInt32 = 0xFFFF_FFFF
 
@@ -108,6 +112,7 @@ public enum DesktopDisplays {
         if vendor == sillVendor && product == stageProduct { return .stage }
         if madeByStage && (vendor == noMonitor || vendor == 0) { return .stage }
         if vendor == sillVendor && product == desktopProduct { return .sillDesktop }
+        if vendor == sillVendor && product == addedProduct { return .added }
         if vendor == 0x756e6b6e && product == 0x76697274 { return .standIn }   // 'unkn', 'virt'
         return .screen
     }
@@ -123,7 +128,7 @@ public enum DesktopDisplays {
     /// `virtualDesktop` (phase 2b: its switch on and Sill able to make it): the Virtual Desktop after them, the last stop
     /// (`virtualStop`); with no screen it is the only one, as Sill's display for a Mac with no screen.
     public static func candidates(_ displays: [Display], main: UInt32?, virtualDesktop: Bool = false) -> [Display] {
-        let shown = displays.filter { $0.role == .screen && $0.online }
+        let shown = displays.filter { ($0.role == .screen || $0.role == .added) && $0.online }
         let byID = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let stops = shown.filter { d in
             guard let m = d.mirrors, m != d.id, let primary = byID[m] else { return true }

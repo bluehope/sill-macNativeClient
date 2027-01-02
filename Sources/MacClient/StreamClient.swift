@@ -131,6 +131,7 @@ final class StreamClient: ObservableObject {
     }
 
     func connect(_ plan: DialPlan) {
+        add([])   // the last Mac's
         disconnectLink()
         reconnecting = false
         self.plan = plan
@@ -172,6 +173,7 @@ final class StreamClient: ObservableObject {
 
     func disconnect() {
         plan = nil
+        add([])
         disconnectLink()
         reconnecting = false
         status = "Looking for Macs on this network"
@@ -291,12 +293,15 @@ final class StreamClient: ObservableObject {
         if hostSideStreams != list.sideStreams ?? 0 { hostSideStreams = list.sideStreams ?? 0 }
         if hostRebuildDesk != (list.rebuildDesk == true) { hostRebuildDesk = list.rebuildDesk == true }
         if hostBadges != list.badges ?? [:] { hostBadges = list.badges ?? [:] }
-        if hostDisplays != list.displays ?? [] { hostDisplays = list.displays ?? [] }
-        if desktopDisplay != list.desktopDisplayID { desktopDisplay = list.desktopDisplayID }
+        if list.locked != true {   // a locked Mac lists none: its windows here stay as they are
+            if hostDisplays != list.displays ?? [] { hostDisplays = list.displays ?? [] }
+            if desktopDisplay != list.desktopDisplayID { desktopDisplay = list.desktopDisplayID }
+        }
         if active != list.active { active = list.active }
         guard first else { return }
         failures = 0
         defer { reconnecting = false }
+        if !addedDisplays.isEmpty { add(addedDisplays) }   // the host keeps them for a while after a connection goes
         connected = true   // over TLS the first list is what says the Mac took this key
         connectedAt = Date()
         status = "Connected to \(list.macName)"
@@ -355,6 +360,28 @@ final class StreamClient: ObservableObject {
         get { UserDefaults.standard.object(forKey: "SillClient.startOnVirtualDesktop") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "SillClient.startOnVirtualDesktop") }
     }
+
+    // MARK: Displays added to the other Mac
+
+    var hostAddsDisplays: Bool { (list?.addedDisplays ?? 0) >= AddedDisplay.generation }
+    /// Those this Mac asked for, for as long as the session lasts: a launch never makes one by itself.
+    @Published private(set) var addedDisplays: [AddedDisplay] = []
+
+    func add(_ displays: [AddedDisplay]) {
+        guard AddedDisplay.valid(displays) else { return }
+        addedDisplays = displays
+        if hostAddsDisplays { send(.addedDisplays, payload: Wire.encode(displays)) }
+    }
+
+    /// The display in `slot`, or a new one in the first free slot, at `size` pixels.
+    func addDisplay(_ size: CGSize, slot: UInt32? = nil) {
+        guard let slot = slot ?? (1...UInt32(AddedDisplay.limit)).first(where: { s in !addedDisplays.contains { $0.slot == s } }) else { return }
+        let side = { (v: CGFloat, range: ClosedRange<Int>) in min(max(Int(v) / 4 * 4, range.lowerBound), range.upperBound) }
+        let display = AddedDisplay(slot: slot, width: side(size.width, 1280...5120), height: side(size.height, 720...2880))
+        add((addedDisplays.filter { $0.slot != slot } + [display]).sorted { $0.slot < $1.slot })
+    }
+
+    func removeDisplay(_ slot: UInt32) { add(addedDisplays.filter { $0.slot != slot }) }
 
     func showVirtualDesktop() { if hostVirtualDesktop { send(.nextDisplay, payload: DesktopDisplays.virtualDesktopAsk) } }
     func showNextDisplay() { if hostDesktopStops > 1 { send(.nextDisplay, payload: Data()) } }

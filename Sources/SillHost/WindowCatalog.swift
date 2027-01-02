@@ -802,6 +802,12 @@ final class WindowCatalog {
         resolveDesktopDisplay()
     }
 
+    /// A Desktop stop's display as the last look has it, by the ID a device knows it by (`DisplayInfo`).
+    func stopDisplay(_ id: UInt32) -> SCDisplay? {
+        let stop = desktopCandidates.first { id == DisplayInfo.virtualDesktop ? $0.role == .sillDesktop : $0.id == id }
+        return stop.flatMap { stop in lookedDisplays.first { $0.displayID == stop.id } }
+    }
+
     /// The stop the Desktop shows now, if it is one.
     var desktopStop: DesktopDisplays.Display? { desktopCandidates.first { $0.id == desktopDisplayID } }
 

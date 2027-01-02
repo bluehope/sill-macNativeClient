@@ -63,6 +63,15 @@ final class StreamWindows: NSObject, NSWindowDelegate {
                 self.activeChanged(self.local(.desktop))
             }
         }.store(in: &subscriptions)
+        // A display just added opens by itself, and one that went closes.
+        client.$hostDisplays.removeDuplicates().scan(([DisplayInfo](), [DisplayInfo]())) { ($0.1, $1) }.sink { [weak self] before, now in
+            let new = now.filter { d in d.added != nil && !before.contains { $0.added == d.added } }
+            DispatchQueue.main.async {
+                guard let self, self.client.connected else { return }
+                self.windowsChanged(self.client.windows)
+                if !before.isEmpty { new.forEach { self.open(.window(DesktopWindow.id(display: $0.id))) } }
+            }
+        }.store(in: &subscriptions)
         client.$windows.sink { [weak self] list in
             DispatchQueue.main.async { self?.windowsChanged(list) }
         }.store(in: &subscriptions)

@@ -15,7 +15,7 @@ extension HeadlessDesktopPolicy {
         case .screen: return .real
         case .sillDesktop: return .sills
         case .standIn: return .standIn
-        case .stage: return .stage
+        case .stage, .added: return .stage
         }
     }
 }
