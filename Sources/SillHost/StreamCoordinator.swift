@@ -1710,6 +1710,15 @@ package final class StreamCoordinator {
         }
         // Each message with the gate's reading as it arrived (the network queue's): judged by the more
         // restrictive of that and the reading when it is handled (LockPolicy.restrictive).
+        server.onLoginKey = { [weak self] message, connection, gate in
+            guard let self else { return }
+            let id = ObjectIdentifier(connection)
+            await gate.deliver(while: {
+                self.connections[id] === connection && !self.revoked.contains(id) && self.lockReading == .screenLocked && !self.shuttingDown
+            }, handle: {
+                await self.handle(message, from: connection, arrived: .screenLocked)
+            })
+        }
         server.onMessage = { [weak self] message, connection, arrived in
             Task { @MainActor in await self?.handle(message, from: connection, arrived: arrived) }
         }

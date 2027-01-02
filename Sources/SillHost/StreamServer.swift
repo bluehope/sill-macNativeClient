@@ -134,6 +134,7 @@ final class StreamServer {
         var pendingBytes = 0
         /// The windows beside the picked one (kind 31) whose next keyframe this device waits for.
         var sideWaiting: Set<UInt32> = []
+        let loginKeys = LoginKeyGate()
         var keyframesInFlight: [(seq: Int, bytes: Int)] = []
         var keyframeBytesInFlight = 0
         var keyframeSeq = 0
@@ -2064,6 +2065,8 @@ final class StreamServer {
     private var sideKeyframeDue: Set<UInt32> = []
     /// A keyframe should come from this window's encoder. Called on the network queue.
     var onSideKeyframeNeeded: ((UInt32) -> Void)?
+    /// A key at the lock screen (LoginKeyGate), in place of `onMessage`.
+    var onLoginKey: (@MainActor (StreamMessage, NWConnection, LoginKeyGate) async -> Void)?
     /// What may wait in a device's connection when a side frame is handed to it: the picked window's picture comes first.
     private static let sideBudget = 192 * 1024
     private static let remoteSideBudget = 64 * 1024
@@ -2648,6 +2651,17 @@ final class StreamServer {
                     // A device's microphone (MicrophoneReceiver): off this queue at once, in order; it drops packets
                     // rather than queue too much of them, so this loop never waits for it.
                     onMicrophone(StreamMessage(kind: header.kind, timestamp: header.timestamp, isKeyframe: header.isKeyframe, payload: payload), c, arrived)
+                } else if header.kind == .input, arrived == .screenLocked, let onLoginKey = self.onLoginKey,
+                          case .key? = Wire.decode(InputEvent.self, from: payload) {
+                    let message = StreamMessage(kind: .input, timestamp: header.timestamp, isKeyframe: false, payload: payload), gate = client.loginKeys
+                    Task { @MainActor [weak self, weak client] in
+                        await onLoginKey(message, c, gate)
+                        self?.queue.async { [weak self, weak client] in
+                            guard let self, let client, self.clients[ObjectIdentifier(c)] === client else { return }
+                            self.receiveLoop(client)
+                        }
+                    }
+                    return
                 } else {
                     self.onMessage?(StreamMessage(kind: header.kind, timestamp: header.timestamp, isKeyframe: header.isKeyframe, payload: payload), c, arrived)
                 }

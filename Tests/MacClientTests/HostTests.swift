@@ -100,8 +100,9 @@ final class HostTests: XCTestCase {
         client.select(.desktop)
         wait("the Desktop") { client.active == .desktop }
         wait("pictures") { lock.lock(); defer { lock.unlock() }; return keys > 0 && frames > 10 }
-        // Main's desktopDisplay is a stop's number. It must not be read as a display's ID.
-        XCTAssertNil(client.desktopDisplay)
+        // The Desktop's stops, each with the ID this Mac shows it by, and which one the Desktop is.
+        XCTAssertEqual(client.hostDisplays.count, 2)
+        XCTAssertEqual(client.desktopDisplay, client.hostDisplays.first?.id)
         client.sendInput(.key(hidUsage: 0x2c, down: true, modifiers: 0))
         client.sendInput(.key(hidUsage: 0x2c, down: false, modifiers: 0))
         wait("the key") { host.output.contains("key 49 down") && host.output.contains("key 49 up") }
@@ -132,13 +133,16 @@ final class HostTests: XCTestCase {
         client.select(.desktop)
         wait("the Desktop") { client.active == .desktop }
 
+        let shown = windows.local(.desktop)   // the window of the display it shows
+        wait("its display's window") { windows.openSources.contains(shown) }
+        let open = windows.openSources
         kill(host.process.processIdentifier, SIGSTOP)
         wait("the silence noticed") { client.reconnecting && !client.connected }
         windows.hold()
-        XCTAssertEqual(windows.openSources, [.desktop])
+        XCTAssertEqual(windows.openSources, open)
         kill(host.process.processIdentifier, SIGCONT)
         wait("connected again", 30) { client.connected && !client.reconnecting }
-        XCTAssertEqual(windows.openSources, [.desktop])
+        XCTAssertEqual(windows.openSources, open)
         windows.resume()
         wait("the Desktop again") { client.active == .desktop }
     }
@@ -162,6 +166,10 @@ final class HostTests: XCTestCase {
         client.sendViewport(Viewport(width: 2560, height: 1440, scale: nil, fps: 60, screen: screen))
         wait("5K") { client.videoSize == CGSize(width: 2560, height: 1440) }
         XCTAssertFalse(host.output.contains("beyond the backing"), "the display follows the window, it is not made again")
+        client.pickDisplay(client.hostDisplays[1].id)
+        wait("the second display") { client.desktopDisplay == client.hostDisplays[1].id }
+        client.pickDisplay(DisplayInfo.virtualDesktop)
+        wait("the Virtual Desktop by its ID") { client.showsVirtualDesktop && client.desktopDisplay == DisplayInfo.virtualDesktop }
         client.showNextDisplay()
         wait("the first display") { client.active == .desktop && !client.showsVirtualDesktop }
         client.showVirtualDesktop()

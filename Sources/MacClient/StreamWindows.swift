@@ -21,7 +21,29 @@ func windowLog(_ line: @autoclosure () -> String) {
     #endif
 }
 
+/// A window's size on the other Mac, and the one asked for here that it has not taken yet. The other Mac has the last word: an
+/// app may hold to a least size. Its list from before a resize here came back must not undo that resize.
+struct RemoteSize {
+    private var theirs: CGSize
+    private var asked: (size: CGSize, until: TimeInterval)?
+    init(_ size: CGSize) { theirs = size }
+
+    mutating func ask(_ size: CGSize, now: TimeInterval) { asked = size == theirs ? nil : (size, now + 2.4) }
+
+    /// The size this Mac's window should take, when the other Mac changed it.
+    mutating func listed(_ size: CGSize, now: TimeInterval) -> CGSize? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        if let asked {
+            guard asked.size == size || now >= asked.until else { return nil }
+            self.asked = nil
+        } else if size == theirs { return nil }
+        theirs = size
+        return size
+    }
+}
+
 final class StreamWindows: NSObject, NSWindowDelegate {
+    private var sizes: [UInt32: RemoteSize] = [:]
     private let client: StreamClient
     private(set) lazy var input: StreamInputView = {
         let view = StreamInputView(client: client)
@@ -500,10 +522,22 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             }
             if ids.contains(id) {
                 window.title = title(source)
+                if let w = list.first(where: { $0.id == id }) { follow(CGSize(width: w.width, height: w.height), of: id, window) }
             } else {
                 window.close()
             }
         }
+    }
+
+    /// The window was resized on the other Mac: the one here takes its size, its top left corner where it was.
+    private func follow(_ size: CGSize, of id: UInt32, _ window: StreamWindow) {
+        guard sizes[id] != nil else { sizes[id] = RemoteSize(size); return }
+        guard let size = sizes[id]?.listed(size, now: ProcessInfo.processInfo.systemUptime), !window.styleMask.contains(.fullScreen),
+              !window.inLiveResize, let now = window.contentView?.bounds.size,
+              abs(now.width - size.width) > 1 || abs(now.height - size.height) > 1 else { return }
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
     }
 
     private func thumbnailsChanged(_ thumbs: [UInt32: NSImage]) {
@@ -634,7 +668,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         guard let window = notification.object as? StreamWindow else { return }
         open[window.source] = nil
         router.register(window.source, nil)
-        if case .window(let id) = window.source { sideFeeds.set(id, nil) }
+        if case .window(let id) = window.source { sideFeeds.set(id, nil); sizes[id] = nil }
         defer { requestSideStreams(); syncDock(); keep() }
         guard showing == window.source else { return }
         input.letGo()
@@ -659,6 +693,9 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) {
         pill.place()
         guard let window = notification.object as? StreamWindow, window.source == showing else { return }
+        if case .window(let id) = window.source, DesktopWindow.display(of: id) == nil, let size = window.contentView?.bounds.size {
+            sizes[id]?.ask(size, now: ProcessInfo.processInfo.systemUptime)
+        }
         input.sendViewport(after: 0.25)
     }
 
