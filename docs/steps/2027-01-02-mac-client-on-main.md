@@ -17,6 +17,10 @@ Retina, and follows that device's size. The client starts on it where the host h
 the Virtual Desktop and the Mac's next display. The host changed in one place: the display's backing now holds the device's own
 screen, so a window can grow to 5120 × 2880 in place. Before, it stopped at 4096 pixels and waited to be made again.
 
+**The input source switches on the other Mac.** With a stream focused, this Mac's own "Select the previous input source"
+goes to the other Mac as what it means (main's `InputEvent.inputSource`), so the two Macs may use different shortcuts. It is
+in the menu too.
+
 **Off until the host has it again:** Dock menus, live drags, files dropped on a window, badges, the sound, and choosing a
 display by its ID. The client asks for each only when a host says it takes it.
 

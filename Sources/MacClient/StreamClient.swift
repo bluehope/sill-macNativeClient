@@ -39,6 +39,7 @@ final class StreamClient: ObservableObject {
     @Published private(set) var desktopDisplay: UInt32?
     var hostMiddleButton: Bool { list?.middleButton == true }
     var hostSideButtons: Bool { list?.sideButtons == true }
+    var hostInputSource: Bool { InputSource.macTakes(list?.inputSource) }
     var hostFileDrop: Bool { list?.fileDrop == true }
     var hostLiveDrag: Bool { list?.liveDrag == true }
     var hostDockMenu: Bool { list?.dockMenu == true }
@@ -284,7 +285,7 @@ final class StreamClient: ObservableObject {
         case .pointer(let action, _, _):
             guard let button = action.auxiliary else { return true }
             return button == .middle ? hostMiddleButton : hostSideButtons
-        case .inputSource: return InputSource.macTakes(list?.inputSource)
+        case .inputSource: return hostInputSource
         case .magnify, .rotate: return (list?.pinch ?? 0) >= Pinch.generation
         default: return true
         }
