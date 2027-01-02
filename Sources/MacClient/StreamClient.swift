@@ -156,7 +156,9 @@ final class StreamClient: ObservableObject {
         guard plan.trust.isPlain || identity != nil else { return ended("This Mac’s key could not be read from the Keychain.") }
         let link = SessionLink(to: plan.endpoints[failures % plan.endpoints.count], trust: plan.trust, identity: identity, queue: queue)
         self.link = link
-        let meter = LinkMeter(link: link) { [weak self, weak link] stats in
+        let meter = LinkMeter(link: link, pressed: { [weak self, weak link] level in
+            DispatchQueue.main.async { guard let self, self.link === link else { return }; self.pressure = level; self.sendLastViewport() }
+        }) { [weak self, weak link] stats in
             self?.files.tick()
             DispatchQueue.main.async { guard let self, self.link === link, self.connected else { return }; self.linkStats = stats }
         }
@@ -202,6 +204,7 @@ final class StreamClient: ObservableObject {
         connectedAt = nil
         linkStats = nil
         lockNotice = nil
+        pressure = 0
         list = nil
         (hostVersion, hostSettings, hostClipboard, cursorShape, theirPointer, desktopDisplay, videoColor) = (nil, nil, nil, nil, nil, nil, nil)
         (windows, apps, hostDisplays, hostBadges, thumbnails) = ([], [], [], [:], [:])
@@ -410,6 +413,12 @@ final class StreamClient: ObservableObject {
     }
     private var cannotDecode: Set<VideoColor> = []
 
+    var hostStreamPriority: Bool { list?.streamPriority == true }
+    /// Frames before pixels for the picture shown now (StreamPriority), and how far behind the link is (LinkPressure).
+    var preferMotion = false { didSet { if preferMotion != oldValue { sendLastViewport() } } }
+    private var pressure = 0
+    private func sendLastViewport() { if let lastViewport { sendViewport(lastViewport) } }
+
     func ask(for color: VideoColor) {
         Self.wantedColor = color
         cannotDecode.remove(color)
@@ -426,6 +435,10 @@ final class StreamClient: ObservableObject {
         var viewport = viewport
         let color = cannotDecode.contains(Self.wantedColor) ? .c420 : Self.wantedColor
         viewport.color = hostVideoColors ? color.rawValue : nil
+        if list?.streamPriority == true {
+            viewport.preferMotion = preferMotion
+            viewport.congestionLevel = preferMotion ? pressure : nil
+        }
         guard viewport != lastViewport else { return }
         lastViewport = viewport
         send(.viewport, payload: Wire.encode(viewport))
@@ -536,20 +549,26 @@ final class StreamClient: ObservableObject {
     }
 }
 
-/// Frames, their age and the round trip, each second, said to the host as every device does, and the ping that keeps a
-/// session alive. On the network queue.
+/// Frames, their age and the round trip, each second, said to the host as every device does, and the ping, four a second, that
+/// keeps a session alive and says how far behind the link is. On the network queue.
 private final class LinkMeter {
     private weak var link: SessionLink?
     private let report: (StreamClient.LinkStats) -> Void
     private var timer: DispatchSourceTimer?
+    private var ticks = 0
     private var frames = 0
     private var ages: [Double] = [], trips: [Double] = []
+    private var pressure = LinkPressure()
+    private let pressed: (Int) -> Void
 
-    init(link: SessionLink, report: @escaping (StreamClient.LinkStats) -> Void) { self.link = link; self.report = report }
+    /// `pressed`: the link's level changed.
+    init(link: SessionLink, pressed: @escaping (Int) -> Void, report: @escaping (StreamClient.LinkStats) -> Void) {
+        (self.link, self.pressed, self.report) = (link, pressed, report)
+    }
 
     func start() {
         let timer = DispatchSource.makeTimerSource(queue: link?.queue)
-        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
         timer.setEventHandler { [weak self] in self?.tick() }
         timer.resume()
         self.timer = timer
@@ -564,20 +583,25 @@ private final class LinkMeter {
             ages.append(max(0, (Date().timeIntervalSince1970 - header.timestamp) * 1000))
         case .pong where data.count >= 8:
             let sent = Double(bitPattern: data.prefix(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) })
-            trips.append((ProcessInfo.processInfo.systemUptime - sent) * 1000)
+            let now = ProcessInfo.processInfo.systemUptime, before = pressure.level
+            trips.append((now - sent) * 1000)
+            pressure.observe(rtt: now - sent, at: now)
+            if pressure.level != before { pressed(pressure.level) }
         default: break
         }
     }
 
     private func tick() {
         link?.endIfSilent()
+        var now = ProcessInfo.processInfo.systemUptime.bitPattern.bigEndian
+        link?.send(.ping, Data(bytes: &now, count: 8))
+        ticks += 1
+        guard ticks % 4 == 0 else { return }
         func median(_ values: [Double]) -> Int? { values.isEmpty ? nil : Int(values.sorted()[values.count / 2]) }
         func worst(_ values: [Double]) -> Int { values.max().map { Int($0) } ?? -1 }
         let stats = StreamClient.LinkStats(fps: frames, ageMs: median(ages), rttMs: median(trips))
         link?.send(.clientStats, Wire.encode(ClientStats(fps: stats.fps, frameAgeMs: stats.ageMs ?? -1, rttMs: stats.rttMs ?? -1,
                                                          device: "Mac", frameAgeMaxMs: worst(ages), rttMaxMs: worst(trips))))
-        var now = ProcessInfo.processInfo.systemUptime.bitPattern.bigEndian
-        link?.send(.ping, Data(bytes: &now, count: 8))
         report(stats)
         frames = 0
         ages = []

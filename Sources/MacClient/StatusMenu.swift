@@ -172,6 +172,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(submenu("Workspaces", workspaceItems()))
     }
 
+    /// What gives way on `display` while the link is behind.
+    private func priorityItem(_ display: String) -> NSMenuItem {
+        let now = StreamPriority.motion(display)
+        let items = [(false, "Resolution"), (true, "Frame Rate")].map { motion, name in
+            let item = action(name) { [weak self] in
+                StreamPriority.set(motion, display)
+                self?.app.windows.priorityChanged()
+            }
+            item.state = now == motion ? .on : .off
+            return item
+        }
+        let item = submenu("Priority", items, subtitle: now ? "Frame Rate" : "Resolution")
+        item.toolTip = "While the connection is behind: Resolution keeps text sharp, Frame Rate makes the picture smaller to keep it moving."
+        return item
+    }
+
     private func workspaceItems() -> [NSMenuItem] {
         let saved = Workspace.all(of: client.macName).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
         let opens = saved.map { name, workspace in action(name) { [weak self] in self?.app.windows.openWorkspace(workspace) } }
@@ -234,6 +250,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             item.toolTip = "\(client.macName) starts its captures again, for a picture that came out black or wrong."
             menu.addItem(item)
         }
+        if let display = app.windows.displayShown, client.hostStreamPriority { menu.addItem(priorityItem(display)) }
         guard let s = client.hostSettings else {
             menu.addItem(note(client.hostVersion == nil && client.connectedAt.map({ Date().timeIntervalSince($0) > 2 }) == true
                               ? "Update Sill on \(client.macName) to change its settings here" : "Reading \(client.macName)’s settings…"))
