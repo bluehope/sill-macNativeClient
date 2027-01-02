@@ -8,8 +8,8 @@
 # else the first Apple Development one, else ad hoc. A real identity keeps the login keychain's
 # device key and the privacy grants (Local Network, Accessibility) across rebuilds and copies to
 # another Mac: both name the signature's designated requirement, which an ad hoc signature changes
-# with every build. Notarizing uses the notarytool profile SILL_NOTARY_PROFILE (sill-notary). The icon is Sill.app's, taken
-# from .build/Sill.app when Scripts/make-app.sh has built it.
+# with every build. Notarizing uses the notarytool profile SILL_NOTARY_PROFILE (sill-notary). The icon is Sill.app's, on
+# another background in a build with its own SILL_CLIENT_ID.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 config=release; open_after=0; notarize=0
@@ -61,12 +61,16 @@ if [ "$id" != me.saffer.sill.client ]; then
     done
 fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" "$app/Contents/Info.plist"
-if [ -f .build/Sill.app/Contents/Resources/AppIcon.icns ]; then
-    cp .build/Sill.app/Contents/Resources/AppIcon.icns "$app/Contents/Resources/"
-    [ -f .build/Sill.app/Contents/Resources/Assets.car ] && cp .build/Sill.app/Contents/Resources/Assets.car "$app/Contents/Resources/"
-else
-    echo "note: no icon (run Scripts/make-app.sh once to make Sill.app's)" >&2
+# Sill.app's icon. A build to try beside it has a violet background in place of black, so the two are told apart.
+icon="$PWD/.build/client-icon"   # absolute: actool resolves relative paths in its helper's directory
+rm -rf "$icon"; mkdir -p "$icon"
+cp -R Packaging/AppIcon.icon "$icon/AppIcon.icon"
+if [ "$id" != me.saffer.sill.client ]; then
+    sed -i '' -e 's/srgb:0.10196,0.10196,0.10980/srgb:0.45000,0.36000,0.86000/' -e 's/srgb:0.00000,0.00000,0.00000/srgb:0.20000,0.13000,0.50000/' "$icon/AppIcon.icon/icon.json"
 fi
+xcrun actool --compile "$PWD/$app/Contents/Resources" --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon \
+    --output-partial-info-plist "$icon/icon.plist" "$icon/AppIcon.icon" > "$icon/actool.log" \
+    || echo "warning: actool could not compile the icon ($icon/actool.log); the app gets the generic one" >&2
 ids="$(security find-identity -v -p codesigning 2>/dev/null || true)"
 identity="${SILL_SIGN_IDENTITY:-$(echo "$ids" | awk '/"Developer ID Application: / { print $2; exit }')}"
 [ -n "$identity" ] || identity="$(echo "$ids" | awk '/"Apple Development: / { print $2; exit }')"
