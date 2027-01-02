@@ -688,5 +688,18 @@ do {
     check(D.stepHoldSeconds >= 2 && D.stepHoldSeconds <= 5, "the time covers making a display (about a second) and stays short")
 }
 
+// A Mac client's added displays: after every other stop, so the Desktop never starts on one, and none where nothing else is.
+do {
+    let added = [display(41, "ADDED-2", x: 1280, role: .added), display(40, "ADDED-1", x: -1280, role: .added)]
+    let screen = display(1, "SCREEN", x: 0), sills = display(9, "SILL", x: 0, role: .sillDesktop)
+    let beside = D.candidates([screen] + added, main: 1, virtualDesktop: true)
+    check(beside.map(\.id) == [1, 0, 40, 41], "the screen, the Virtual Desktop, then those added")
+    check(D.virtualNumber(in: beside) == 2, "the Virtual Desktop's number with displays added")
+    let alone = D.candidates(added + [sills], main: 9, virtualDesktop: true)
+    check(alone.map(\.id) == [9, 40, 41] && D.resolve(chosen: nil, among: alone)?.id == 9, "a Mac with no screen starts on its own display")
+    check(D.candidates(added + [sills], main: 9).isEmpty, "none of them stands in for it")
+    check(D.candidates([screen, display(40, "GONE", x: 0, role: .added, online: false)], main: 1).map(\.id) == [1], "one that went is no stop")
+}
+
 print("\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

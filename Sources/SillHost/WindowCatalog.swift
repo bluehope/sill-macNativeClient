@@ -685,6 +685,7 @@ final class WindowCatalog {
         }
         lookedDisplays = HeadlessDesktopPolicy.pool(content.displays, kind: { self.headlessKind(of: $0.displayID) }, sillsFirst: keepsSills,
                                                     virtualDesktop: sillsAsVirtualDesktop)
+            + content.displays.filter { role(of: $0.displayID) == .added }      // no screen of this Mac's, but stops a Mac client asked for
         resolveDesktopDisplay()
         // Merged again after the await above: the coordinator may have followed one meanwhile.
         tabSwaps = CatalogWindows.mergedSwaps(existing: tabSwaps, next: swaps, onScreen: onScreen, streaming: activeWindowID)

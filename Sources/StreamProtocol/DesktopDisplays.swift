@@ -128,7 +128,7 @@ public enum DesktopDisplays {
     /// `virtualDesktop` (phase 2b: its switch on and Sill able to make it): the Virtual Desktop after them, the last stop
     /// (`virtualStop`); with no screen it is the only one, as Sill's display for a Mac with no screen.
     public static func candidates(_ displays: [Display], main: UInt32?, virtualDesktop: Bool = false) -> [Display] {
-        let shown = displays.filter { ($0.role == .screen || $0.role == .added) && $0.online }
+        let shown = displays.filter { $0.role == .screen && $0.online }
         let byID = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let stops = shown.filter { d in
             guard let m = d.mirrors, m != d.id, let primary = byID[m] else { return true }
@@ -138,7 +138,9 @@ public enum DesktopDisplays {
         let mainStop = sorted.firstIndex { $0.id == main }
             ?? displays.first { $0.id == main }?.mirrors.flatMap { m in sorted.firstIndex { $0.id == m } }
         let screens = mainStop.map { Array(sorted[$0...] + sorted[..<$0]) } ?? sorted
-        return virtualDesktop ? screens + [virtualStop(displays)] : screens
+        let own = virtualDesktop ? screens + [virtualStop(displays)] : screens
+        // A Mac client's added displays after them, never the one the Desktop starts on.
+        return own.isEmpty ? own : own + displays.filter { $0.role == .added && $0.online }.sorted { $0.id < $1.id }
     }
 
     /// The Virtual Desktop's choice, kept in place of a display's UUID (`resolve`'s `chosen`): its display is made again
