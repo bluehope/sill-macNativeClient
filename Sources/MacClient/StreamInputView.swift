@@ -181,6 +181,9 @@ final class StreamInputView: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// The Virtual Desktop's size where it is not its window's (DesktopSize), in points.
+    var fixedSize: CGSize?
+
     /// The viewport now, with `textScale` as it is: before a pick, with no scale, so the host resizes
     /// nothing while it switches.
     func sendViewportNow() {
@@ -191,7 +194,8 @@ final class StreamInputView: NSView {
             return ViewportScreen(pixelWidth: Int(min(pixels.width, pixels.height)), pixelHeight: Int(max(pixels.width, pixels.height)),
                                   scale: Double(screen.backingScaleFactor), phone: false, hz: screen.maximumFramesPerSecond)
         }
-        client.sendViewport(Viewport(width: Double(bounds.width), height: Double(bounds.height), scale: textScale,
+        let size = fixedSize ?? bounds.size
+        client.sendViewport(Viewport(width: Double(size.width), height: Double(size.height), scale: textScale,
                                      fps: StreamClient.wantedFPS(), screen: screen))
     }
 
@@ -458,6 +462,8 @@ final class StreamInputView: NSView {
             self.forward(type, keyCode: keys.keyCode, flags: keys.modifiers, isRepeat: false, via: "input source")
         }
     }
+
+    func restartInputSourceShortcut() { if keyMonitor != nil { inputSourceShortcut.start() } }
 
     /// The other Mac's input source, to and from its Latin one. The shortcut's keys go up there first.
     private func switchInputSource() {

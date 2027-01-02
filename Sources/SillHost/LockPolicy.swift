@@ -617,6 +617,7 @@ enum LockPolicy {
         l.displays = nil
         l.desktopDisplayID = nil
         l.addedDisplays = nil
+        l.rebuildDesk = nil
         l.windowInput = nil
         l.dockMenu = nil
         l.badges = nil

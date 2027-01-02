@@ -164,6 +164,9 @@ final class SideStreams {
         await stop(id)
     }
 
+    /// Every picture beside the main one whole again.
+    func refresh() { for stream in streams.values { stream.encoder.requestKeyframe() } }
+
     private func stop(_ id: UInt32) async {
         guard let stream = streams.removeValue(forKey: id) else { return }
         encoders.set(id, nil)

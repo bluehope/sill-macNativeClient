@@ -40,6 +40,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(submenu("Gestures", gestureItems()))
             if client.hostInputSource {
                 menu.addItem(action("Switch Input Source") { [weak self] in self?.client.sendInput(.inputSource(language: nil)) })
+                let choices = InputSourceShortcut.Choice.allCases.map { choice in
+                    let item = action(choice.label) { [weak self] in
+                        InputSourceShortcut.Choice.current = choice
+                        self?.app.windows.inputSourceShortcutChanged()
+                    }
+                    item.state = InputSourceShortcut.Choice.current == choice ? .on : .off
+                    return item
+                }
+                menu.addItem(submenu("Input Source Shortcut", choices, subtitle: InputSourceShortcut.Choice.current.label))
             }
             menu.addItem(captureItem())
             menu.addItem(shareClipboardItem())
@@ -124,7 +133,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 menu.addItem(item)
             }
         }
-        if client.hostAddsDisplays { addedDisplayItems(into: menu) }
+        displayItems(into: menu)
         // By app, as the Dock groups them: the app opens all its windows; each window opens alone.
         var appOrder: [String] = []
         var byApp: [String: [WindowInfo]] = [:]
@@ -160,9 +169,32 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             apps.append(item)
         }
         menu.addItem(submenu("Open App", apps.isEmpty ? [note("Still listing apps…")] : apps))
+        menu.addItem(submenu("Workspaces", workspaceItems()))
     }
 
-    func addedDisplayItems(into menu: NSMenu) {
+    private func workspaceItems() -> [NSMenuItem] {
+        let saved = Workspace.all(of: client.macName).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+        let opens = saved.map { name, workspace in action(name) { [weak self] in self?.app.windows.openWorkspace(workspace) } }
+        let save = action("Save This Workspace…") { [weak self] in self?.app.windows.saveWorkspace() }
+        guard !saved.isEmpty else { return [save] }
+        let forgets = saved.map { name, _ in action(name) { [client] in Workspace.save(nil, named: name, of: client.macName) } }
+        return opens + [.separator(), save, submenu("Forget", forgets)]
+    }
+
+    /// The Virtual Desktop's size, and the displays added to the other Mac.
+    func displayItems(into menu: NSMenu) {
+        if client.hostVirtualDesktop {
+            let sizes = DesktopSize.allCases.map { size in
+                let item = action(size.label) { [weak self] in self?.app.windows.chooseDesktopSize(size) }
+                item.state = DesktopSize.current == size ? .on : .off
+                return item
+            }
+            menu.addItem(submenu("Virtual Desktop Size", sizes, subtitle: DesktopSize.current.label))
+        }
+        if client.hostAddsDisplays { addedDisplayItems(into: menu) }
+    }
+
+    private func addedDisplayItems(into menu: NSMenu) {
         func sizes(_ slot: UInt32?) -> [NSMenuItem] {
             var choices = [("5K, 5120 × 2880", CGSize(width: 5120, height: 2880)), ("4K, 3840 × 2160", CGSize(width: 3840, height: 2160)),
                            ("2560 × 1440", CGSize(width: 2560, height: 1440))]
@@ -197,6 +229,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     // MARK: Settings (kind 17, as the other Mac's own menu has them)
 
     func settingsItems(into menu: NSMenu) {
+        if client.hostRebuildDesk {
+            let item = action("Refresh Picture") { [weak self] in self?.client.refreshPicture() }
+            item.toolTip = "\(client.macName) starts its captures again, for a picture that came out black or wrong."
+            menu.addItem(item)
+        }
         guard let s = client.hostSettings else {
             menu.addItem(note(client.hostVersion == nil && client.connectedAt.map({ Date().timeIntervalSince($0) > 2 }) == true
                               ? "Update Sill on \(client.macName) to change its settings here" : "Reading \(client.macName)’s settings…"))

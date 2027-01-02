@@ -8,6 +8,34 @@ import Carbon
 /// The shortcut is read from System Settings each time a stream takes the keyboard. One that is off stays with macOS.
 /// It is registered only while the stream has the keyboard. Main thread.
 final class InputSourceShortcut {
+    /// Which shortcut it is: this Mac's own, one of two fixed ones, or none (the menu still switches).
+    enum Choice: Int, CaseIterable {
+        case thisMacs, controlSpace, controlOptionSpace, off
+
+        static var current: Choice {
+            get { Choice(rawValue: UserDefaults.standard.integer(forKey: "SillClient.inputSourceShortcut")) ?? .thisMacs }
+            set { UserDefaults.standard.set(newValue.rawValue, forKey: "SillClient.inputSourceShortcut") }
+        }
+
+        var label: String {
+            switch self {
+            case .thisMacs: "This Mac’s"
+            case .controlSpace: "⌃Space"
+            case .controlOptionSpace: "⌃⌥Space"
+            case .off: "Off"
+            }
+        }
+
+        var keys: Keys? {
+            switch self {
+            case .thisMacs: .thisMacs
+            case .controlSpace: Keys(space: [.control])
+            case .controlOptionSpace: Keys(space: [.control, .option])
+            case .off: nil
+            }
+        }
+    }
+
     struct Keys: Equatable {
         let keyCode: UInt16
         let modifiers: NSEvent.ModifierFlags
@@ -23,8 +51,10 @@ final class InputSourceShortcut {
             if modifiers.isDisjoint(with: [.command, .control, .option]) { return nil }
         }
 
+        init(space modifiers: NSEvent.ModifierFlags) { (keyCode, self.modifiers) = (UInt16(kVK_Space), modifiers) }
+
         /// This Mac's now (symbolic hotkey 60).
-        static var current: Keys? {
+        static var thisMacs: Keys? {
             CFPreferencesAppSynchronize("com.apple.symbolichotkeys" as CFString)
             let all = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, "com.apple.symbolichotkeys" as CFString) as? [String: Any]
             return Keys(all?["60"])
@@ -49,7 +79,7 @@ final class InputSourceShortcut {
     deinit { stop() }
 
     func start() {
-        let now = Keys.current
+        let now = Choice.current.keys
         if now == keys, hotKey != nil { return }
         stop()
         guard let now else { return }

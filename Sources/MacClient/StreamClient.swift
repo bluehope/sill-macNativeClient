@@ -33,6 +33,8 @@ final class StreamClient: ObservableObject {
     @Published private(set) var hostClipboard: Int?
     @Published private(set) var hostSideStreams = 0
     @Published private(set) var hostRebuildDesk = false
+    /// The other Mac is locked, or another user is on its screen: said over its picture (SessionNotice).
+    @Published private(set) var lockNotice: String?
     @Published private(set) var hostBadges: [String: String] = [:]
     @Published private(set) var hostDisplays: [DisplayInfo] = []
     @Published private(set) var desktopDisplay: UInt32?
@@ -199,6 +201,7 @@ final class StreamClient: ObservableObject {
         connected = false
         connectedAt = nil
         linkStats = nil
+        lockNotice = nil
         list = nil
         (hostVersion, hostSettings, hostClipboard, cursorShape, theirPointer, desktopDisplay, videoColor) = (nil, nil, nil, nil, nil, nil, nil)
         (windows, apps, hostDisplays, hostBadges, thumbnails) = ([], [], [], [:], [:])
@@ -299,6 +302,8 @@ final class StreamClient: ObservableObject {
         if hostClipboard != list.clipboard { hostClipboard = list.clipboard }
         if hostSideStreams != list.sideStreams ?? 0 { hostSideStreams = list.sideStreams ?? 0 }
         if hostRebuildDesk != (list.rebuildDesk == true) { hostRebuildDesk = list.rebuildDesk == true }
+        let notice = SessionNotice.words(locked: list.locked == true, offConsole: list.offConsole == true, paired: plan?.trust.isPlain == false)
+        if lockNotice != notice { lockNotice = notice }
         if hostBadges != list.badges ?? [:] { hostBadges = list.badges ?? [:] }
         if list.locked != true {   // a locked Mac lists none: its windows here stay as they are
             if hostDisplays != list.displays ?? [] { hostDisplays = list.displays ?? [] }
@@ -392,6 +397,8 @@ final class StreamClient: ObservableObject {
 
     func showVirtualDesktop() { if hostVirtualDesktop { send(.nextDisplay, payload: DesktopDisplays.virtualDesktopAsk) } }
     func showNextDisplay() { if hostDesktopStops > 1 { send(.nextDisplay, payload: Data()) } }
+    /// The captures start again on the other Mac, for a picture that came out black or wrong (kind 42).
+    func refreshPicture() { if hostRebuildDesk, connected { send(.rebuildDesk, payload: Data()) } }
     func select(_ source: StreamSource) { send(.selectSource, payload: Wire.encode(source)) }
     func launch(bundleID: String) { send(.launchApp, payload: Wire.encode(LaunchApp(bundleID: bundleID))) }
     func pickDisplay(_ id: UInt32) { send(.pickDisplay, payload: Wire.encode(PickDisplay(display: id))) }
