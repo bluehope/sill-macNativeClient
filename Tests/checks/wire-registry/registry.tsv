@@ -964,6 +964,8 @@ mackey	SillClient.playSound	AudioPlayer.swift	claimed	#66 mac-client
 mackey	SillClient.savedMacs	SavedMacs.swift	claimed	mac-client-link	
 mackey	SillClient.shareClipboard	ClipboardSync.swift	claimed	#66 mac-client	
 mackey	SillClient.keepsControls	ControlBar.swift	claimed	mac-client-controls	
+mackey	SillClient.desktopSize	DesktopSize.swift	claimed	mac-client-desktop-size	
+mackey	SillClient.inputSourceShortcut	InputSourceShortcut.swift	claimed	mac-client-input-source	
 mackey	SillClient.startOnVirtualDesktop	StreamClient.swift	claimed	mac-client-virtual-desktop	
 mackey	SillClient.videoColor	StreamClient.swift	claimed	mac-client-color	
 mackey	syncFolder	HostSettings.swift	main	main	

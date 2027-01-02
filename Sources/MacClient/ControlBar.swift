@@ -37,7 +37,7 @@ final class ControlBar: NSVisualEffectView {
         stats.textColor = .secondaryLabelColor
         stats.toolTip = "The picture as it arrives: its pixels, its color, its pictures a second, and the time a message takes there and back."
         for view in [popUp("Windows", "macwindow.on.rectangle") { $0.windowItems(into: $1) },
-                     popUp("Displays", "display.2") { $0.addedDisplayItems(into: $1) },
+                     popUp("Displays", "display.2") { $0.displayItems(into: $1) },
                      button(match, "rectangle.arrowtriangle.2.outward", "Match Size: a Retina desktop the size of this window") { [weak self] in self?.onMatch?() },
                      popUp("Picture", "slider.horizontal.3") { $0.settingsItems(into: $1) },
                      button(input, "globe", "Switch Input Source") { [client] in client.sendInput(.inputSource(language: nil)) },
@@ -122,7 +122,7 @@ final class ControlBar: NSVisualEffectView {
             button.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
             button.isEnabled = enabled
         }
-        set(match, "rectangle.arrowtriangle.2.outward", on: client.showsVirtualDesktop, enabled: client.hostVirtualDesktop)
+        set(match, "rectangle.arrowtriangle.2.outward", on: client.showsVirtualDesktop && DesktopSize.current == .fit, enabled: client.hostVirtualDesktop)
         set(input, "globe", on: false, enabled: client.hostInputSource)
         let shares = ClipboardPolicy.hostTakes(client.hostClipboard)
         clipboard.toolTip = !shares ? "\(client.macName) does not share its clipboard."

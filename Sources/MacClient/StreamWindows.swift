@@ -69,7 +69,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// The controls over the Desktop's picture, in whichever Desktop window has the stream.
     private lazy var controls: ControlBar = {
         let bar = ControlBar(client: client) { (NSApp.delegate as? AppDelegate)?.status }
-        bar.onMatch = { [weak self] in self?.openVirtualDesktop() }
+        bar.onMatch = { [weak self] in self?.chooseDesktopSize(.fit) }
         bar.onDisconnect = { (NSApp.delegate as? AppDelegate)?.disconnect() }
         input.controls = bar
         return bar
@@ -80,6 +80,25 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         controls.show(in: window.container)
         window.container.onPointer = { [weak self] point in self?.controls.pointer(at: point) }
     }
+
+    private let notice = SessionNotice()
+    private func placeNotice() { notice.show(client.lockNotice, in: showing.flatMap { open[$0] }?.container) }
+
+    /// The Virtual Desktop, at this size from now on.
+    func chooseDesktopSize(_ size: DesktopSize) {
+        DesktopSize.current = size
+        openVirtualDesktop()
+        guard let showing, display(of: showing)?.id == DisplayInfo.virtualDesktop else { return }
+        input.fixedSize = size.points
+        input.sendViewportNow()
+    }
+
+    private func fixedSize(of source: StreamSource) -> CGSize? {
+        display(of: source)?.id == DisplayInfo.virtualDesktop ? DesktopSize.current.points : nil
+    }
+
+    /// Another choice of shortcut for the input source: taken at once by the stream that has the keyboard.
+    func inputSourceShortcutChanged() { input.restartInputSourceShortcut() }
 
     // MARK: The Desktop at a session's start
 
@@ -170,11 +189,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             self.client.send(.dockMenu, payload: Wire.encode(DockMenu(app: app, token: UInt32.random(in: 1...UInt32.max), press: id, title: title)))
         }
         // The pill's refresh: the other Mac makes its hidden displays again (a picture black or wrong).
-        pill.onRefresh = { [weak self] in
-            guard let self, self.client.hostRebuildDesk, self.client.connected else { return }
-            windowLog("refresh: asking the other Mac to make its hidden displays again")
-            self.client.send(.rebuildDesk, payload: Data())
-        }
+        pill.onRefresh = { [weak self] in self?.client.refreshPicture() }
+        client.$lockNotice.removeDuplicates().sink { [weak self] _ in DispatchQueue.main.async { self?.placeNotice() } }.store(in: &subscriptions)
         client.$hostRebuildDesk.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.updatePill() }
         }.store(in: &subscriptions)
@@ -629,6 +645,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             }
         }
         showing = source
+        placeNotice()
+        input.fixedSize = fixedSize(of: source)
         if case .window = source, display(of: source) == nil { input.textScale = 1 } else { input.textScale = nil }
         if input.superview !== window.container {
             input.removeFromSuperview()
@@ -681,6 +699,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         guard let window = open[source] else { return }
         requested = source
         showing = source
+        input.fixedSize = fixedSize(of: source)
         if input.superview !== window.container {
             input.removeFromSuperview()
             input.frame = window.container.bounds

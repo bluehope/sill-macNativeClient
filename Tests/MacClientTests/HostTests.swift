@@ -199,6 +199,37 @@ final class HostTests: XCTestCase {
         print("viewer test: the virtual desktop", host.output.components(separatedBy: "\n").filter { $0.contains("irtual") }.joined(separator: " | "))
     }
 
+    /// 5K whatever the window, its own size again, and the captures started again on the other Mac.
+    @MainActor
+    func testAFixedDesktopSizeAndRefreshPicture() throws {
+        guard ProcessInfo.processInfo.environment["SILL_VIEWER_TEST_WINDOWS"] == "1" else { throw XCTSkip("Set SILL_VIEWER_TEST_WINDOWS=1: it opens a window") }
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let saved = UserDefaults.standard.object(forKey: "SillClient.desktopSize")
+        defer { UserDefaults.standard.set(saved, forKey: "SillClient.desktopSize") }
+        DesktopSize.current = .fiveK
+        let host = try start(["--virtual-desktop"], environment: ["SILL_TEST_VIRTUAL_DESKTOP": "1"])
+        let client = StreamClient()
+        client.picksDesktopItself = false
+        let windows = StreamWindows(client: client)
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { windows.closeAll(); client.disconnect() }
+        wait("connected") { client.connected }
+        XCTAssertNil(client.lockNotice)
+        windows.openDesktop()
+        wait("5K") { client.showsVirtualDesktop && client.videoSize == CGSize(width: 2560, height: 1440) }
+        windows.chooseDesktopSize(.uhd)
+        wait("4K") { client.videoSize == CGSize(width: 1920, height: 1080) }
+        windows.chooseDesktopSize(.fit)
+        let window = try XCTUnwrap(NSApp.windows.compactMap { $0 as? StreamWindow }.first { $0.isVisible })
+        let size = window.container.bounds.size
+        wait("its window's") { abs(client.videoSize.width - size.width) <= 2 && abs(client.videoSize.height - size.height) <= 2 }
+        XCTAssertTrue(client.hostRebuildDesk)
+        let starts = { host.output.components(separatedBy: "Streaming a synthetic").count }
+        let before = starts()
+        client.refreshPicture()
+        wait("the capture again") { starts() == before + 1 }
+    }
+
     /// A Mac with no screen: Sill's display is its only one, and follows the window here too.
     @MainActor
     func testTheOnlyDisplayFollowsTheWindow() throws {

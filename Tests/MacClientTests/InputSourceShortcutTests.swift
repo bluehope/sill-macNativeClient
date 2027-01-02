@@ -20,4 +20,18 @@ final class InputSourceShortcutTests: XCTestCase {
         XCTAssertNil(InputSourceShortcut.Keys(entry([.shift])), "a plain or shifted key types")
         XCTAssertNil(InputSourceShortcut.Keys(nil))
     }
+
+    func testAChosenShortcutStandsInForThisMacs() {
+        XCTAssertEqual(InputSourceShortcut.Choice.controlSpace.keys?.match(49, [.control]), true)
+        XCTAssertEqual(InputSourceShortcut.Choice.controlSpace.keys?.match(49, [.control, .option]), false)
+        XCTAssertEqual(InputSourceShortcut.Choice.controlOptionSpace.keys?.match(49, [.control, .option]), true)
+        XCTAssertNil(InputSourceShortcut.Choice.off.keys)
+    }
+
+    func testTheLockIsSaid() {
+        XCTAssertNil(SessionNotice.words(locked: false, offConsole: false, paired: true))
+        XCTAssertEqual(SessionNotice.words(locked: true, offConsole: false, paired: true), "Mac locked · Keyboard and mouse")
+        XCTAssertEqual(SessionNotice.words(locked: true, offConsole: false, paired: false), "Mac locked · View only")
+        XCTAssertEqual(SessionNotice.words(locked: true, offConsole: true, paired: true), "Another session is active · View only")
+    }
 }
