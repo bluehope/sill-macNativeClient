@@ -34,6 +34,8 @@ final class StreamInputView: NSView {
     /// What an app on the other Mac is dragging under the held button (kind 36): carried out of the
     /// window, the drag goes on here with those files.
     var dragOffer: DragOffer?
+    /// The controls over the picture (ControlBar).
+    weak var controls: ControlBar?
     /// The files of the drag out under way (for a drop on the Trash).
     var outgoing: [FilePromises.Promise] = []
     /// The drag followed live on the other Mac (kind 38), when it takes that (StreamWindows sets it).
@@ -264,6 +266,7 @@ final class StreamInputView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         reconcileButtons()   // a move with no button held: none can be down
+        if controls?.covers(event) == true { NSCursor.arrow.set(); return }
         let p = fraction(event, clamped: false)
         setCursor(over: p != nil)
         guard let p else { return }
