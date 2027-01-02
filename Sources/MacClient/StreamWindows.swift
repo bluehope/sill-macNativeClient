@@ -66,6 +66,46 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     let dock = DockProxies()
     /// The focused window's controls (close, minimize, full screen, its title), above it.
     private let pill = WindowPill()
+    /// The controls over the Desktop's picture, in whichever Desktop window has the stream.
+    private lazy var controls: ControlBar = {
+        let bar = ControlBar(client: client) { (NSApp.delegate as? AppDelegate)?.status }
+        bar.onMatch = { [weak self] in self?.openVirtualDesktop() }
+        bar.onDisconnect = { (NSApp.delegate as? AppDelegate)?.disconnect() }
+        input.controls = bar
+        return bar
+    }()
+
+    private func placeControls() {
+        guard let showing, showing == .desktop || display(of: showing) != nil, let window = open[showing] else { return controls.remove() }
+        controls.show(in: window.container)
+        window.container.onPointer = { [weak self] point in self?.controls.pointer(at: point) }
+    }
+
+    // MARK: The Desktop at a session's start
+
+    private func openVirtualDesktop() {
+        if client.hostDisplays.contains(where: { $0.id == DisplayInfo.virtualDesktop }) {
+            open(.window(DesktopWindow.id(display: DisplayInfo.virtualDesktop)))
+        } else {
+            open(.desktop)
+            client.showVirtualDesktop()
+        }
+    }
+
+    /// A session with no window of last time's to bring back starts with the Desktop: the Virtual Desktop, at Retina and the
+    /// size of its window here, where the other Mac has it on, else its main display.
+    func openDesktop() {
+        DispatchQueue.main.async { [weak self] in      // after the first list's windows (restore)
+            guard let self, self.client.connected, self.open.isEmpty else { return }
+            if StreamClient.startsOnVirtualDesktop, self.client.hostVirtualDesktop { self.openVirtualDesktop() }
+            else if let main = self.client.hostDisplays.first { self.open(.window(DesktopWindow.id(display: main.id))) }
+            else { self.open(.desktop) }
+            // Focusing a window asks for its stream. Behind another app this window takes no focus, and is asked for here.
+            if self.showing == nil, let source = self.open.keys.first { self.pick(source) }
+        }
+    }
+    /// A source asked for again once, because the other Mac showed something else meanwhile.
+    private var askedAgain: StreamSource?
     /// Every window the host has listed this session: a window new to it opens here by itself when
     /// its app has a window open here (a new document, a dialog).
     private var known: Set<UInt32>?
@@ -295,6 +335,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         router.register(source, window.side.feed)   // the main stream goes here whenever the host streams this
         defer { syncDock(); keep() }
         window.center()
+        if source == .desktop || display(of: source)?.id == DisplayInfo.virtualDesktop { window.setFrameAutosaveName("SillClient.desktop") }
         if let key = NSApp.keyWindow as? StreamWindow, key !== window {
             window.setFrameTopLeftPoint(NSPoint(x: key.frame.minX + 28, y: key.frame.maxY - 28))
         }
@@ -435,6 +476,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         dock.quitAll()
         router.reset()
         showing = nil
+        controls.remove()
     }
 
     func letGo() { input.letGo() }
@@ -478,9 +520,15 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         guard client.connected, active != .none else { return }
         // A focus the host dropped while it switched: asked for again, once its list has come.
         if let wanted = requested, wanted != active, (NSApp.keyWindow as? StreamWindow)?.source == wanted, open[wanted] != nil {
-            pick(wanted)
-            return
+            if askedAgain != wanted {
+                askedAgain = wanted
+                pick(wanted)
+                return
+            }
+            // The other Mac cannot show it, as a Virtual Desktop beside a remote desktop app's own screen: what it shows instead.
+            if display(of: wanted) != nil { open[wanted]?.close() }
         }
+        askedAgain = nil
         requested = nil
         input.flushHeld()
         if open[active] == nil { open(active) }
@@ -576,6 +624,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         if window.isKeyWindow { window.makeFirstResponder(input) }
         input.sendViewportNow()
         updatePill()
+        placeControls()
     }
 
     // MARK: NSWindowDelegate
@@ -626,6 +675,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         if window.isKeyWindow { window.makeFirstResponder(input) }
         input.textScale = nil
         input.sendViewportNow()
+        placeControls()
         ask(source)
         watchPick(source, tries: 0)
     }
@@ -633,8 +683,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// The host asked for `source`: a Desktop window is the Desktop on its display.
     private func ask(_ source: StreamSource) {
         if let d = display(of: source) {
-            if client.desktopDisplay != d.id { client.pickDisplay(d.id) }
-            client.select(.desktop)
+            client.pickDisplay(d.id)
         } else {
             client.select(source)
         }
@@ -675,6 +724,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         input.letGo()
         input.removeFromSuperview()
         showing = nil
+        controls.remove()
         // The next window of the other Mac's takes the stream, or nothing streams.
         if let next = NSApp.orderedWindows.compactMap({ $0 as? StreamWindow }).first(where: { $0 !== window && !$0.isMiniaturized }) {
             next.makeKeyAndOrderFront(nil)
@@ -708,6 +758,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         switch source {
         case .window(let id) where DesktopWindow.display(of: id) != nil:
             let d = display(of: source)
+            if d?.id == DisplayInfo.virtualDesktop { return NSSize(width: room.width - 40, height: room.height - 40) }   // it takes the window's size
             size = NSSize(width: CGFloat(d?.width ?? 1440), height: CGFloat(d?.height ?? 900))
         case .window(let id):
             let w = client.windows.first { $0.id == id }
@@ -785,6 +836,8 @@ final class DropContainer: NSView {
     /// Input over the picture of a window in the background that does not bring it forward, as on a
     /// Mac: a scroll, and the pointer moving over it (a fraction of the picture from its top left).
     var onBackgroundInput: ((InputEvent) -> Void)?
+    /// The pointer over the window, whatever takes it (nil: it left): for the controls.
+    var onPointer: ((NSPoint?) -> Void)?
     private var scrollState = ScrollState()
     /// The stream view, while it is in this window (`StreamInputView`).
     private var input: StreamInputView? { subviews.lazy.compactMap { $0 as? StreamInputView }.first }
@@ -816,7 +869,9 @@ final class DropContainer: NSView {
         guard let p = pictureFraction(event) else { return }
         for e in scrollState.events(for: event, at: p, picture: bounds.size) { onBackgroundInput?(e) }
     }
+    override func mouseExited(with event: NSEvent) { onPointer?(nil) }
     override func mouseMoved(with event: NSEvent) {
+        onPointer?(convert(event.locationInWindow, from: nil))
         guard input == nil, let p = pictureFraction(event) else { return }   // the stream view tracks its own
         onBackgroundInput?(.pointer(.move, x: Double(p.x), y: Double(p.y)))
     }
@@ -830,7 +885,7 @@ final class DropContainer: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
     override init(frame: NSRect) {

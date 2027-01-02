@@ -34,6 +34,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(header("Connected to \(client.macName)" + (client.linkStats.map { " · \($0.fps) fps" } ?? "")))
             windowItems(into: menu)
             menu.addItem(.separator())
+            menu.addItem(toggle("Keep Controls Visible", ControlBar.pinned) { ControlBar.pinned.toggle() })
             settingsItems(into: menu)
             menu.addItem(.separator())
             menu.addItem(submenu("Gestures", gestureItems()))
@@ -89,7 +90,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     // MARK: Windows
 
-    private func windowItems(into menu: NSMenu) {
+    func windowItems(into menu: NSMenu) {
         let open = app.windows.openSources
         menu.addItem(.separator())
         if client.hostDisplays.isEmpty {
@@ -161,7 +162,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(submenu("Open App", apps.isEmpty ? [note("Still listing apps…")] : apps))
     }
 
-    private func addedDisplayItems(into menu: NSMenu) {
+    func addedDisplayItems(into menu: NSMenu) {
         func sizes(_ slot: UInt32?) -> [NSMenuItem] {
             var choices = [("5K, 5120 × 2880", CGSize(width: 5120, height: 2880)), ("4K, 3840 × 2160", CGSize(width: 3840, height: 2160)),
                            ("2560 × 1440", CGSize(width: 2560, height: 1440))]
@@ -195,7 +196,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     // MARK: Settings (kind 17, as the other Mac's own menu has them)
 
-    private func settingsItems(into menu: NSMenu) {
+    func settingsItems(into menu: NSMenu) {
         guard let s = client.hostSettings else {
             menu.addItem(note(client.hostVersion == nil && client.connectedAt.map({ Date().timeIntervalSince($0) > 2 }) == true
                               ? "Update Sill on \(client.macName) to change its settings here" : "Reading \(client.macName)’s settings…"))
@@ -273,12 +274,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return item
     }
 
+    func toggleSound() {
+        AudioPlayer.enabled.toggle()
+        client.takesSound(AudioPlayer.enabled)
+        if !AudioPlayer.enabled { app.audio.stop() }
+    }
+
     private func playSoundItem() -> NSMenuItem {
-        let item = toggle("Play Sound", AudioPlayer.enabled) { [app, client] in
-            AudioPlayer.enabled.toggle()
-            client.takesSound(AudioPlayer.enabled)
-            if !AudioPlayer.enabled { app.audio.stop() }
-        }
+        let item = toggle("Play Sound", AudioPlayer.enabled) { [weak self] in self?.toggleSound() }
         item.toolTip = "The sound of what \(client.macName) streams, while Send Audio is on there."
         return item
     }

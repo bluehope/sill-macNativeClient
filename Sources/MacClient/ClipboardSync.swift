@@ -13,6 +13,9 @@ final class ClipboardSync {
         set { UserDefaults.standard.set(newValue, forKey: defaultsKey) }
     }
 
+    /// macOS does not let this app read the clipboard by itself, so copies here go nowhere (copies from there still come).
+    static var blocked: Bool { ClipboardPolicy.viewerNeedsAccessHelp(access: ClipboardPasteboard.access, switchOn: enabled) }
+
     private let client: StreamClient
     /// The local clipboard's changeCount when it last went across or was set from the other Mac.
     private var synced: Int?
