@@ -422,6 +422,8 @@ enum LockPolicy {
         if view, r == .offConsole { return viewWithholds(kind) }
         guard r.locked else { return false }
         switch kind {
+        case .sideFrame, .sideParameterSets:      // always a window's
+            return true
         case .frame, .parameterSets:
             switch picture ?? .window {
             case .placeholder: return false
@@ -458,6 +460,7 @@ enum LockPolicy {
     static func viewWithholds(_ kind: StreamMessageKind) -> Bool {
         switch kind {
         case .audio, .clipboard, .cursorShape, .cursorKind, .macPointer, .textFocus, .fileChunk, .fileTransfer: return true
+        case .sideFrame, .sideParameterSets: return true
         case .camera: return true
         case .appDates: return true      // the console's user's, not this session's
         default: return false
@@ -610,6 +613,7 @@ enum LockPolicy {
         l.files = nil
         l.sync = nil
         l.gamepads = nil
+        l.sideStreams = nil
         if r == .offConsole { l.nativeTouch = nil }
         l.appDates = nil
         l.macKeys = nil

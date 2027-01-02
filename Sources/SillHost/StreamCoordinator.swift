@@ -276,9 +276,19 @@ package final class StreamCoordinator {
             audioFollow()                           // and the sound (the same app keeps its stream)
             if active != oldValue { titleBarLetsGo() }
             nativeTouch.sourceChanged()             // fingers that were on the picture before are taken back
+            sideStreams.changed()                   // the window picked is never also one beside it
             pushNativeTouch()                       // and the touchscreen follows to the display shown
         }
     }
+    /// The windows streamed beside the one picked, for a device that asks (kind 29).
+    private lazy var sideStreams = SideStreams(server: server, catalog: catalog, now: { [unowned self] in
+        var main: UInt32?
+        if case .window(let id) = active { main = id }
+        return .init(allowed: !lockReading.locked, mainWindow: main, bitratePerFrame: bitrate / max(fps, 1),
+                     prioritizeSpeed: prioritizeSpeed, software: useSoftwareEncoder)
+    }, pixels: { [unowned self] window in
+        CaptureScale.windowSize(window.frame.size, knob: captureScale, displayScale: Self.displayScale(of: window))
+    })
     /// The source `select` is going to and its caller's reason (SourceChange), while it runs; nil outside it.
     private var selecting: (target: StreamSource, why: SourceChange.Why)?
     /// The reason for the next change of `active` when it is not `select`'s caller's (the lock mid-switch).
@@ -1384,6 +1394,7 @@ package final class StreamCoordinator {
                 self.quantum?.left(id)
                 self.macKeys.left(id)
                 self.unlockRefusedAt[id] = nil
+                self.sideStreams.deviceLeft(id)
                 self.keyframeRequestAt[id] = nil
                 self.viewportRefusedLineAt[id] = nil
                 self.deviceIcons[id] = nil
@@ -3055,6 +3066,10 @@ package final class StreamCoordinator {
             // list: the Desktop at a connection's start or once the Mac stopped it, and after a move
             // what it watched, the Desktop or a window).
             await handlePick(source, why: .picked(device: deviceName(id: ObjectIdentifier(connection)), fromNothing: active == .none))
+        case .sideStreams:
+            // More windows live at once, for a device that shows each as a window of its own (SideStreams).
+            guard let request = Wire.decode(SideStreamRequest.self, from: message.payload) else { LostInputs.count(.undecodable, from: sender); return }
+            sideStreams.request(request, from: connection)
         case .nextDisplay:
             // The Desktop button tapped while the Desktop streams (DesktopDisplays). A synthetic host's
             // Desktop is the test pattern, which has stops only under SILL_TEST_DISPLAYS.
@@ -3530,6 +3545,7 @@ package final class StreamCoordinator {
         microphone?.setUnlocked(now == .unlocked)
         // A device's camera is refused at any lock (LockPolicy); the receiver hears every reading.
         camera?.setUnlocked(now == .unlocked)
+        sideStreams.changed()                // no window beside the picked one is captured while locked
         let was = lockActedOn, wasView = lockActedView
         let view = lockGate.offConsoleView
         lockActedOn = now
@@ -6232,6 +6248,7 @@ package final class StreamCoordinator {
     /// before a fit landed can still give at its old value; a resize is `windowsChanged`'s.
     private func catalogPolled() {
         menusPolled()
+        sideStreams.changed()
         // Another keyboard layout since the last list: the caps of a device's own keyboard follow it (KeyLegends).
         if !lockReading.locked, injector.keyLegends() != sentLegends { broadcastList() }
         // A swipe on the Mac left the app in its full screen, or came back to it, with no window of the list changed: what the
@@ -10190,6 +10207,8 @@ package final class StreamCoordinator {
         list.desktopStart = DesktopDisplays.startGeneration
         // And takes the Virtual Desktop by its name (showVirtualDesktop).
         list.desktopByName = DesktopDisplays.byNameGeneration
+        // And streams windows beside the picked one (SideStreams); none while locked (LockPolicy.list).
+        list.sideStreams = SideStreams.maxWindows
         // And takes a mouse's middle and side buttons (AuxiliaryMouseButton).
         list.middleButton = true
         list.sideButtons = true

@@ -132,6 +132,8 @@ final class StreamServer {
         /// first (a pick, a rotation, a settings change), or the next one on a link that takes a
         /// keyframe longer than the time between two.
         var pendingBytes = 0
+        /// The windows beside the picked one (kind 31) whose next keyframe this device waits for.
+        var sideWaiting: Set<UInt32> = []
         var keyframesInFlight: [(seq: Int, bytes: Int)] = []
         var keyframeBytesInFlight = 0
         var keyframeSeq = 0
@@ -2051,6 +2053,71 @@ final class StreamServer {
                 if let item, holds(item, data, for: client) { continue }            // away: the picture first
                 send(data, to: client)
             }
+        }
+    }
+
+    // MARK: The windows beside the picked one (kinds 30 and 31, SideStreams)
+
+    /// Who watches each, by window. On `queue`.
+    private var sideWatchers: [UInt32: Set<ObjectIdentifier>] = [:]
+    /// Windows whose next keyframe is due to be asked for. On `queue`.
+    private var sideKeyframeDue: Set<UInt32> = []
+    /// A keyframe should come from this window's encoder. Called on the network queue.
+    var onSideKeyframeNeeded: ((UInt32) -> Void)?
+    /// What may wait in a device's connection when a side frame is handed to it: the picked window's picture comes first.
+    private static let sideBudget = 192 * 1024
+    private static let remoteSideBudget = 64 * 1024
+
+    /// The windows that stream beside the picked one, and who watches each. A device new to one waits for its next keyframe.
+    /// Thread-safe.
+    func setSideWatchers(_ watchers: [UInt32: [NWConnection]]) {
+        let next = watchers.mapValues { Set($0.map(ObjectIdentifier.init)) }
+        queue.async { [self] in
+            for client in clients.values { client.sideWaiting.formIntersection(next.keys) }
+            for (window, ids) in next {
+                let new = ids.subtracting(sideWatchers[window] ?? [])
+                for id in new { clients[id]?.sideWaiting.insert(window) }
+                if !new.isEmpty { askSideKeyframe(window) }
+            }
+            sideWatchers = next
+        }
+    }
+
+    /// One encoded picture of a window beside the picked one, to who watches it. One that finds too much waiting is dropped,
+    /// and that device waits for the window's next keyframe. A keyframe comes with its parameter sets. Thread-safe.
+    func sendSide(window: UInt32, parameterSets: ParameterSets?, frame: Data) {
+        let now = Date().timeIntervalSince1970, isKeyframe = parameterSets != nil
+        func message(_ kind: StreamMessageKind, _ data: Data) -> Data {
+            StreamMessage(kind: kind, timestamp: now, isKeyframe: isKeyframe, payload: SideStreamRequest.pack(window: window, data)).serialized()
+        }
+        let sets = parameterSets.map { message(.sideParameterSets, $0.encoded()) }, picture = message(.sideFrame, frame)
+        queue.async { [self] in
+            guard let watchers = sideWatchers[window] else { return }
+            if lockGate.withholds(.sideFrame) { withheld(.sideFrame, for: nil); return }   // a locked Mac (LockPolicy)
+            for id in watchers {
+                guard let client = clients[id], client.connection.state == .ready else { continue }
+                let waits = client.sideWaiting.contains(window) && !isKeyframe
+                if waits || client.pendingBytes > (client.route.isRemote ? Self.remoteSideBudget : Self.sideBudget) {
+                    Stats.shared.bump("side.dropped")
+                    client.sideWaiting.insert(window)
+                    askSideKeyframe(window)
+                    continue
+                }
+                client.sideWaiting.remove(window)
+                if let sets { send(sets, to: client) }
+                send(picture, to: client)
+                Stats.shared.bump("side.sent")
+            }
+        }
+    }
+
+    /// On `queue`: a keyframe of this window asked for in half a second, if a device still waits for one then.
+    private func askSideKeyframe(_ window: UInt32) {
+        guard sideKeyframeDue.insert(window).inserted else { return }
+        queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.sideKeyframeDue.remove(window)
+            if self.clients.values.contains(where: { $0.sideWaiting.contains(window) }) { self.onSideKeyframeNeeded?(window) }
         }
     }
 

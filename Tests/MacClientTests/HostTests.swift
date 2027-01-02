@@ -15,13 +15,17 @@ final class HostTests: XCTestCase {
         private var said = ""
         var output: String { lock.lock(); defer { lock.unlock() }; return said }
 
-        init(_ path: String, _ extra: [String], directory: URL) throws {
+        init(_ path: String, _ extra: [String], directory: URL, realWindows: Bool) throws {
             process.executableURL = URL(fileURLWithPath: path)
             process.arguments = ["--synthetic", "--no-clipboard", "--no-files"] + extra
             process.environment = ["PATH": "/usr/bin:/bin", "SILL_TEST_LOOPBACK": "1", "SILL_TEST_SOFTWARE_ENCODER": "1",
                                    "SILL_TEST_NO_ROUTER": "1", "SILL_TEST_NO_SCREEN": "1", "SILL_TEST_LOCK_IGNORE_MAC": "1",
                                    "SILL_TEST_INPUT_LOG": "1", "SILL_TEST_REMOTE_DIR": directory.path,
                                    "SILL_TEST_DISPLAYS": "Left:480x300@1:60:0,0;Right:480x300@1:60:480,0"]
+            if realWindows {
+                process.environment?["SILL_TEST_NO_SCREEN"] = nil
+                process.environment?["SILL_TEST_LOCKED_FILE"] = directory.appendingPathComponent("locked").path
+            }
             process.standardOutput = log
             process.standardError = log
             log.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -71,9 +75,9 @@ final class HostTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func start(_ extra: [String] = []) throws -> Host {
+    private func start(_ extra: [String] = [], realWindows: Bool = false) throws -> Host {
         guard let path = ProcessInfo.processInfo.environment["SILL_VIEWER_TEST_HOST"] else { throw XCTSkip("Set SILL_VIEWER_TEST_HOST") }
-        let host = try Host(path, extra, directory: directory)
+        let host = try Host(path, extra, directory: directory, realWindows: realWindows)
         self.host = host
         wait("the host runs") { host.output.contains("Nothing is streaming yet") }
         return host
@@ -107,6 +111,78 @@ final class HostTests: XCTestCase {
         }
         wait("the middle and side buttons") { host.output.components(separatedBy: "auxiliary mouse up").count == 4 }
         print("viewer test: \(frames) frames")
+    }
+
+    /// Two small windows of this test's own, streamed beside the Desktop. It reads the real screen, so it asks first.
+    @MainActor
+    func testWindowsBesideThePickedOne() throws {
+        guard ProcessInfo.processInfo.environment["SILL_VIEWER_TEST_WINDOWS"] == "1", CGPreflightScreenCaptureAccess() else {
+            throw XCTSkip("Set SILL_VIEWER_TEST_WINDOWS=1 and allow Screen Recording")
+        }
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let windows = (0..<2).map { i -> NSWindow in
+            let window = NSWindow(contentRect: NSRect(x: 40 + 260 * i, y: 40, width: 240, height: 160), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.title = "Side stream test \(i)"
+            window.orderFrontRegardless()
+            return window
+        }
+        defer { windows.forEach { $0.close() } }
+        var step = 0
+        func repaint() {
+            step += 1
+            for window in windows { window.backgroundColor = NSColor(hue: CGFloat(step % 20) / 20, saturation: 1, brightness: 1, alpha: 1) }
+        }
+        let ids = windows.map { UInt32($0.windowNumber) }
+
+        let host = try start(realWindows: true)
+        let client = StreamClient()
+        let lock = NSLock()
+        var got: [UInt32: [Bool]] = [:], sets: [UInt32: ParameterSets] = [:]
+        client.onSideFrame = { id, _, key in lock.withLock { got[id, default: []].append(key) } }
+        client.onSideParameterSets = { id, new in lock.withLock { sets[id] = new } }
+        func count(_ id: UInt32) -> Int { lock.withLock { got[id]?.count ?? 0 } }
+        func clear() { lock.withLock { got = [:] } }
+
+        client.connect(.init(name: "Fixture", endpoints: [Self.local(try host.port())], trust: .plain))
+        defer { client.disconnect() }
+        wait("the test's windows listed") { Set(ids).isSubset(of: client.windows.map(\.id)) }
+        XCTAssertEqual(client.hostSideStreams, 6)
+        client.requestSideStreams(ids)
+        wait("both windows live") { repaint(); return ids.allSatisfy { count($0) > 10 } }
+        XCTAssertTrue(ids.allSatisfy { id in lock.withLock { got[id]?.first == true } }, "each starts with a keyframe")
+
+        let before = lock.withLock { sets[ids[0]]?.encoded() }
+        windows[0].setContentSize(NSSize(width: 300, height: 200))
+        wait("a resized window's new size") {
+            repaint()
+            let now = lock.withLock { sets[ids[0]]?.encoded() }
+            return now != before
+        }
+
+        client.requestSideStreams([ids[1]])
+        wait("one window only") { clear(); RunLoop.main.run(until: Date().addingTimeInterval(0.5)); repaint(); return count(ids[0]) == 0 }
+        wait("the other still live") { repaint(); return count(ids[1]) > 5 }
+
+        // The window picked is the main stream, so it is no longer one beside it. The other takes its place.
+        client.select(.window(ids[1]))
+        wait("the picked window") { client.active == .window(ids[1]) }
+        client.requestSideStreams(ids)
+        wait("the two changed places") { repaint(); return count(ids[0]) > 5 }
+        clear()
+        for _ in 0..<10 { repaint(); RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        XCTAssertEqual(count(ids[1]), 0, "the picked window is not also beside itself")
+        client.select(.desktop)
+        wait("both beside the Desktop again") { repaint(); return count(ids[1]) > 5 }
+
+        try Data("1".utf8).write(to: directory.appendingPathComponent("locked"))
+        wait("the lock said") { client.hostSideStreams == 0 && client.windows.isEmpty }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        clear()
+        for _ in 0..<10 { repaint(); RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        XCTAssertEqual(count(ids[1]), 0, "no window's picture while locked")
+        try Data("0".utf8).write(to: directory.appendingPathComponent("locked"))
+        wait("live again after the unlock") { repaint(); return count(ids[1]) > 5 }
     }
 
     @MainActor
